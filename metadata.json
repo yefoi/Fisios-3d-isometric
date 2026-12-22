@@ -1,0 +1,6 @@
+{
+  "name": "FISIOS · Auditoría N0",
+  "description": "Videojuego educativo de auditoría de ciberseguridad en 2D isométrico pixel art para la clínica de fisioterapia Fisios.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
