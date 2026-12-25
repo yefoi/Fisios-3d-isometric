@@ -153,6 +153,7 @@ export interface TelemetryFlags {
   windowClosed: boolean;
   postitRemoved: boolean;
   wifiSegmented: boolean;
+  saiInstalled?: boolean;
 }
 
 export type DialogueCharacterId = 'marta' | 'lucia' | 'elena';
@@ -169,6 +170,47 @@ export interface TerminalSessionContext {
   cwd: string;
   userStack: Array<{ user: string; cwd: string; sudoAuthenticated?: boolean }>;
   sudoAuthenticated: boolean;
+}
+
+export type LiveIncidentKind = 'blackout' | 'rj45_intrusion' | 'postit_breach';
+
+export interface LiveIncident {
+  id: string;
+  kind: LiveIncidentKind;
+  room: RoomId;
+  title: string;
+  detail: string;
+  costEur: number;
+  actionLabel: string;
+  triggeredAt: string;
+}
+
+export interface IncidentHistoryEntry {
+  id: string;
+  kind: LiveIncidentKind;
+  title: string;
+  costEur: number;
+  resolved: boolean;
+}
+
+export interface ExamInterventionRecord {
+  choiceId: string;
+  justification: string;
+  correct: boolean;
+  submittedAt: string;
+}
+
+export interface UfwRule {
+  port: number;
+  proto: 'tcp' | 'udp' | 'any';
+  action: 'ALLOW' | 'DENY';
+  label?: string;
+}
+
+export interface IncidentDrillBest {
+  completedAt: string;
+  elapsedSec: number;
+  lossEur: number;
 }
 
 export interface VirtualState {
@@ -198,6 +240,34 @@ export interface VirtualState {
   hintsUsed: number;
   snapshotsUsed: number;
   banditSolvedLevels: number[];
+  // Live consequences & shareable report fields (safely hydrated)
+  activeIncident: LiveIncident | null;
+  incidentHistory: IncidentHistoryEntry[];
+  blackoutActive: boolean;
+  rj45IntruderActive: boolean;
+  studentName: string;
+  examInterventions?: Record<number, ExamInterventionRecord>;
+  lastScoredAction?: string;
+  commandHistory?: string[];
+  // Progressive cheatsheet, firewall, encryption & incident drill fields
+  learnedCommands?: string[];
+  ufwActive?: boolean;
+  ufwRules?: UfwRule[];
+  backupEncrypted?: boolean;
+  incidentDrillBest?: IncidentDrillBest;
+}
+
+export type MissionActionTarget =
+  | 'terminal'
+  | 'room'
+  | 'dossier'
+  | 'budget'
+  | 'snapshots';
+
+export interface MissionSubStep {
+  id: string;
+  label: string;
+  check: (state: VirtualState) => boolean;
 }
 
 export interface Mission {
@@ -205,11 +275,32 @@ export interface Mission {
   act: 1 | 2 | 3;
   order: number;
   title: string;
+  /** Level 0: clear functional goal with NO exact command spoilers */
   description: string;
+  /** Level 1: guiding question to orient reasoning */
+  hintQuestion: string;
+  /** Level 2: relevant command/tool without full copy-paste solution */
+  hintTool: string;
+  /** Backward-compatible conceptual clue alias */
+  hintConcept: string;
+  /** Level 3: exact command/solution unlocked only as final fallback */
+  hintCommand: string;
+  /** Backward-compatible alias for hintCommand */
   hint: string;
+  /** Verifiable sub-checkboxes for composite missions */
+  subSteps?: MissionSubStep[];
+  /** Primary single-task CTA label ("Ahora haz esto") */
+  actionLabel: string;
+  actionTarget: MissionActionTarget;
   optional?: boolean;
   recommendedRoom: RoomId;
   check: (state: VirtualState) => boolean;
+}
+
+export interface SnapshotEvidenceCondition {
+  id: string;
+  label: string;
+  met: boolean;
 }
 
 export interface SnapshotRecord {
@@ -217,6 +308,8 @@ export interface SnapshotRecord {
   name: string;
   createdAt: string;
   description: string;
+  missionId?: string;
+  evidenceConditions?: SnapshotEvidenceCondition[];
   state: VirtualState;
 }
 

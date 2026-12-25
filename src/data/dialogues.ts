@@ -15,7 +15,7 @@ export interface DialogueQuestion {
 }
 
 export interface ReviewDialogueDef {
-  id: 'lucia-recepcion' | 'elena-almacen' | 'marta-consultas';
+  id: 'lucia-intro' | 'lucia-recepcion' | 'elena-almacen' | 'marta-consultas';
   character: DialogueCharacterId;
   speakerName: string;
   speakerRole: string;
@@ -25,9 +25,31 @@ export interface ReviewDialogueDef {
   teaser: string;
   intro: string;
   unlockSummary: string;
+  /** Narrative briefing dialogues have 0 quiz questions and don't affect the 25-pt rubric */
+  isBriefing?: boolean;
   isUnlocked: (state: VirtualState) => boolean;
   questions: DialogueQuestion[];
 }
+
+export const LUCIA_INTRO_DIALOGUE: ReviewDialogueDef = {
+  id: 'lucia-intro',
+  character: 'lucia',
+  speakerName: 'Lucía Fernández',
+  speakerRole: 'Recepción · Turno mañana',
+  room: 'recepcion',
+  act: 1,
+  title: 'Contexto en Recepción · Cuenta compartida y bajas',
+  teaser: 'Lucía quiere explicarte cómo trabajan ahora en el mostrador',
+  intro:
+    '«¡Hola! Qué bien que vengas a auditar la clínica. Aquí en Recepción Pablo y yo usamos la misma cuenta "recepcion" con la clave pegada al monitor para no bloquearnos al cambiar de turno. Ahora Pablo causa baja temporal y me preocupa que cualquiera pueda entrar o que perdamos sus citas si borramos todo de golpe. Cuando crees nuestras cuentas individuales y tramites su baja, pásate de nuevo para repasar el procedimiento.»',
+  unlockSummary: 'Disponible desde el inicio del Acto 1 en Recepción.',
+  isBriefing: true,
+  isUnlocked: (state) => {
+    const sum = getMissionSummary(state);
+    return !sum.completedIds.has('a1-6-offboard-pablo');
+  },
+  questions: [],
+};
 
 export const REVIEW_DIALOGUES: ReviewDialogueDef[] = [
   {
@@ -38,44 +60,40 @@ export const REVIEW_DIALOGUES: ReviewDialogueDef[] = [
     room: 'recepcion',
     act: 1,
     title: 'Repaso Acto 1 · Cuentas, permisos y altas seguras',
-    teaser: 'Lucía quiere comprobar 3 criterios de cuentas y permisos',
+    teaser: 'Lucía quiere validar 3 criterios tras gestionar las cuentas y la baja de Pablo',
     intro:
-      '«Ya hemos puesto orden en Recepción y en los usuarios. Antes de cerrar el Acto 1, necesito tener claros tres criterios para no volver a cometer errores del pasado.»',
-    unlockSummary: 'Se desbloquea al corregir permisos o gestionar cuentas en el Acto 1.',
+      '«¡Menudo cambio en Recepción! Ya tenemos cuenta nominal, carpeta /srv/recepcion aislada y la baja de Pablo gestionada. Antes de cerrar el Acto 1, ayúdame a fijar tres criterios técnicos para el protocolo del mostrador.»',
+    unlockSummary:
+      'Se desbloquea al completar la baja segura de Pablo (misión a1-6-offboard-pablo).',
     isUnlocked: (state) => {
       const sum = getMissionSummary(state);
-      return (
-        sum.completedIds.has('a1-3-perms') ||
-        sum.completedIds.has('a1-4-users-group') ||
-        sum.completedIds.has('a1-6-offboard-pablo') ||
-        sum.currentAct >= 2
-      );
+      return sum.completedIds.has('a1-6-offboard-pablo');
     },
     questions: [
       {
         id: 'lucia-q1-lock',
         prompt:
-          '1. Al gestionar la baja de Pablo, ¿por qué conviene bloquear la cuenta (usermod -L) antes de eliminarla (deluser)?',
+          '1. Al tramitar la baja de Pablo, ¿por qué conviene bloquear la cuenta (usermod -L) antes de eliminarla (deluser)?',
         options: [
           {
             id: 'a',
             label:
-              'Porque deluser falla siempre si la cuenta no se bloquea previamente en Debian/Kali.',
+              'Porque deluser exige bloquear primero la contraseña en /etc/shadow y, si no se hace, mantiene abiertas sus sesiones previas.',
           },
           {
             id: 'b',
             label:
-              'Para cortar accesos de inmediato mientras se auditan o reasignan sus ficheros, evitando perder trazabilidad antes del borrado definitivo.',
+              'Para impedir nuevos accesos al instante y revisar o reasignar sus ficheros con trazabilidad antes de borrarla.',
           },
           {
             id: 'c',
             label:
-              'Para comprimir automáticamente su carpeta /home/pablo y enviarla por correo a dirección.',
+              'Porque al bloquear la cuenta Linux pasa sus ficheros a solo lectura y revoca automáticamente sus grupos compartidos.',
           },
         ],
         correctOptionId: 'b',
         explanation:
-          'Bloquear primero impide nuevos inicios de sesión al instante sin destruir metadatos ni ficheros, dando margen para revisar su documentación y reasignar propiedad antes de dar la baja definitiva.',
+          'Bloquear primero impide cualquier acceso inmediato sin destruir metadatos ni archivos, permitiendo auditar y reasignar propiedad antes de ejecutar la baja definitiva.',
       },
       {
         id: 'lucia-q2-777',
@@ -85,47 +103,47 @@ export const REVIEW_DIALOGUES: ReviewDialogueDef[] = [
           {
             id: 'a',
             label:
-              'Porque permite lectura, escritura y ejecución a cualquier usuario o proceso local, rompiendo el mínimo privilegio y amplificando el impacto de un fallo o malware.',
+              'Porque abre lectura, escritura y acceso a cualquier usuario o proceso local, rompiendo el mínimo privilegio.',
           },
           {
             id: 'b',
             label:
-              'Porque chmod 777 solo funciona en archivos de texto y corrompe los directorios.',
+              'Porque el modo 777 anula las cuotas de disco del grupo recepcion y borra el propietario original de cada fichero.',
           },
           {
             id: 'c',
             label:
-              'Porque bloquea el acceso a root y obliga a reiniciar el servidor srv-fisios.',
+              'Porque marca todos los documentos como ejecutables del sistema para cualquier miembro del grupo local.',
           },
         ],
         correctOptionId: 'a',
         explanation:
-          'Con 777 cualquier cuenta o proceso comprometido puede leer, alterar o borrar ficheros clínicos. La solución correcta es asignar el grupo adecuado y permisos ajustados (750 o 770).',
+          'Con 777 cualquier cuenta o proceso comprometido puede leer, modificar o borrar ficheros clínicos. La corrección adecuada es ajustar grupo y permisos mínimos (750 o 770).',
       },
       {
         id: 'lucia-q3-expired',
         prompt:
-          '3. Al dar de alta a Sara con contraseña inicial caducada (passwd -e), ¿cómo debemos entregársela sin exponer credenciales?',
+          '3. Al dar de alta a Sara con contraseña inicial caducada (passwd -e), ¿cuál es el orden y canal seguro para entregársela?',
         options: [
           {
             id: 'a',
             label:
-              'Guardándola en /srv/recepcion/claves.txt para que Sara pueda consultarla cuando quiera.',
+              'Guardarla en /home/sara con permiso 600 para que solo su cuenta pueda leerla y borrar el fichero tras su primer acceso.',
           },
           {
             id: 'b',
             label:
-              'Pegándola en un pósit en el monitor de su consulta hasta que la memorice.',
+              'Asignarle una clave inicial conocida por Administración y programar un aviso a los 30 días para que la cambie al entrar.',
           },
           {
             id: 'c',
             label:
-              'Entregándola en mano o por canal privado efímero fuera del servidor; al estar caducada, el sistema le obligará a elegir una clave personal en el primer acceso.',
+              'Entregarla en persona o por canal privado fuera del servidor para que el sistema le obligue a cambiarla al entrar.',
           },
         ],
         correctOptionId: 'c',
         explanation:
-          'Nunca se dejan contraseñas en ficheros del servidor ni en notas visibles. La entrega fuera de banda combinada con passwd -e garantiza que solo Sara conozca su clave definitiva.',
+          'No se almacenan credenciales en ficheros del servidor ni se mantienen claves conocidas por terceros. La entrega fuera de banda junto con passwd -e asegura que solo Sara conozca su clave definitiva.',
       },
     ],
   },
@@ -140,7 +158,8 @@ export const REVIEW_DIALOGUES: ReviewDialogueDef[] = [
     teaser: 'Elena tiene 2 dudas técnicas sobre nmap y la agenda web',
     intro:
       '«Estuve revisando contigo los puertos abiertos de srv-fisios. Antes de plantear el acceso remoto de los viernes, quiero validar qué implican los resultados de nmap.»',
-    unlockSummary: 'Se desbloquea al investigar los logs o los servicios/puertos en el Acto 2.',
+    unlockSummary:
+      'Se desbloquea al investigar los logs o los servicios/puertos en el Acto 2.',
     isUnlocked: (state) => {
       const sum = getMissionSummary(state);
       return (
@@ -159,17 +178,17 @@ export const REVIEW_DIALOGUES: ReviewDialogueDef[] = [
           {
             id: 'a',
             label:
-              'Ninguno: el banner de versión es obligatorio para que funcione el cifrado SSH y no aporta información útil.',
+              'Expone la clave pública del servidor SSH y permite descifrar las sesiones antiguas que quedaron guardadas en el registro.',
           },
           {
             id: 'b',
             label:
-              'Permite a un atacante correlacionar la versión exacta con vulnerabilidades públicas (CVEs) y elegir exploits dirigidos con mínimo ruido.',
+              'Permite cruzar la versión exacta con vulnerabilidades públicas (CVEs) y lanzar exploits dirigidos con mínimo ruido.',
           },
           {
             id: 'c',
             label:
-              'Envía directamente el archivo /etc/shadow al equipo que ejecuta el escaneo.',
+              'Ningún riesgo si las claves son largas, pues el banner es informativo y no facilita ataques contra el servicio.',
           },
         ],
         correctOptionId: 'b',
@@ -184,17 +203,17 @@ export const REVIEW_DIALOGUES: ReviewDialogueDef[] = [
           {
             id: 'a',
             label:
-              'Porque carece de TLS/HTTPS, autenticación, control de concurrencia y endurecimiento de seguridad; está pensado solo para pruebas locales.',
+              'Porque no ofrece TLS/HTTPS, autenticación ni concurrencia segura; solo está pensado para pruebas locales.',
           },
           {
             id: 'b',
             label:
-              'Porque Python no puede abrir puertos por encima del 1024 en sistemas Linux.',
+              'Porque al escuchar en un puerto alto como el 4486 los navegadores bloquean el envío de formularios desde la red.',
           },
           {
             id: 'c',
             label:
-              'Porque consume toda la memoria RAM de srv-fisios en menos de 5 minutos.',
+              'Porque solo atiende peticiones IPv4 sin caché en disco y exige reiniciar el proceso al registrar cada cita nueva.',
           },
         ],
         correctOptionId: 'a',
@@ -215,14 +234,10 @@ export const REVIEW_DIALOGUES: ReviewDialogueDef[] = [
     intro:
       '«Me llevo los viernes las historias clínicas en este USB por si pasa algo en la clínica. Dime con criterio técnico qué lo protege de verdad si se me cae en el autobús.»',
     unlockSummary:
-      'Se desbloquea al llegar al Acto 3 o al inspeccionar el portátil con USB en Consultas.',
+      'Se desbloquea al entrar en el Acto 3 o al completar el Bloque 3 del Presupuesto.',
     isUnlocked: (state) => {
       const sum = getMissionSummary(state);
-      return (
-        sum.currentAct >= 3 ||
-        state.inspectedHotspots.includes('portatil_usb') ||
-        state.budgetQuiz.section1Solved
-      );
+      return sum.currentAct >= 3 || Boolean(state.budgetQuiz.section3Solved);
     },
     questions: [
       {
@@ -233,17 +248,17 @@ export const REVIEW_DIALOGUES: ReviewDialogueDef[] = [
           {
             id: 'a',
             label:
-              'Sí, porque Linux recuerda el chmod 640 original aunque se copie a FAT32.',
+              'Sí en parte: al copiarlos desde Linux con chmod 640, otro Linux respeta el bloqueo aunque Windows lo omita.',
           },
           {
             id: 'b',
             label:
-              'No: FAT32 no soporta permisos de usuario ni ACLs; cualquiera que lo conecte en otro equipo podrá leer todos los archivos.',
+              'No: FAT32 no guarda permisos de usuario ni ACLs; cualquiera que conecte el USB en otro equipo podrá leerlo todo.',
           },
           {
             id: 'c',
             label:
-              'Sí, siempre que la carpeta lleve un punto delante para quedar oculta.',
+              'Solo si se marcan como ocultos y de solo lectura, lo que impide abrirlos desde cuentas sin privilegios locales.',
           },
         ],
         correctOptionId: 'b',
@@ -258,17 +273,17 @@ export const REVIEW_DIALOGUES: ReviewDialogueDef[] = [
           {
             id: 'a',
             label:
-              'Tampoco protege fuera de la clínica: quien tenga acceso físico al USB puede montarlo como root en su propio equipo y leer los bloques sin restricciones.',
+              'Tampoco protege fuera: quien tenga acceso físico al USB puede montarlo como root en su equipo y leer todo.',
           },
           {
             id: 'b',
             label:
-              'Sí, porque ext4 cifra automáticamente todos los archivos con permiso 600.',
+              'Sí protege ante terceros, porque ext4 vincula los ficheros al UID de Marta y bloquea la lectura en otros equipos.',
           },
           {
             id: 'c',
             label:
-              'Sí, porque Windows no puede leer ext4 y nadie usa Linux fuera de la clínica.',
+              'Protege los datos al desmontarlo bien, pues el modo 600 impide montar la partición sin contraseña.',
           },
         ],
         correctOptionId: 'a',
@@ -282,20 +297,21 @@ export const REVIEW_DIALOGUES: ReviewDialogueDef[] = [
         options: [
           {
             id: 'a',
-            label: 'Comprimir la carpeta en un .zip normal sin contraseña y renombrarla a "fotos".',
+            label:
+              'Formatear el USB en NTFS restringido a la cuenta de Marta y desactivar el automontaje en el portátil.',
           },
           {
             id: 'b',
             label:
-              'Cifrado fuerte en reposo (p. ej. LUKS/BitLocker o copia cifrada extremo a extremo con clave robusta), idealmente dentro de copias diarias automatizadas.',
+              'Comprimir los historiales con un nombre genérico y ocultar la carpeta bajo un usuario sin inicio de sesión.',
           },
           {
             id: 'c',
             label:
-              'Cambiar la extensión .txt a .bin para que no se abra con el Bloc de notas.',
+              'Aplicar cifrado fuerte en reposo (LUKS/BitLocker o copia cifrada), idealmente con copias diarias automáticas.',
           },
         ],
-        correctOptionId: 'b',
+        correctOptionId: 'c',
         explanation:
           'Solo el cifrado fuerte protege la confidencialidad frente a pérdida o robo físico (y además exige cumplir RGPD para datos de salud). Las copias diarias cifradas eliminan además el riesgo del USB manual semanal.',
       },
@@ -303,7 +319,24 @@ export const REVIEW_DIALOGUES: ReviewDialogueDef[] = [
   },
 ];
 
+/**
+ * Fisher-Yates shuffle returning a new array without mutating input.
+ * Accepts an optional PRNG for deterministic unit tests.
+ */
+export function shuffleDialogueOptions<T>(
+  options: readonly T[],
+  rng: () => number = Math.random
+): T[] {
+  const copy = [...options];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
 export function getDialogueById(id: string): ReviewDialogueDef | undefined {
+  if (id === LUCIA_INTRO_DIALOGUE.id) return LUCIA_INTRO_DIALOGUE;
   return REVIEW_DIALOGUES.find((d) => d.id === id);
 }
 
@@ -334,15 +367,27 @@ export function getDialogueStats(state: VirtualState): {
   };
 }
 
+export interface AuditIndexBreakdown {
+  total: number;
+  missionPts: number;
+  missionMax: 55;
+  findingPts: number;
+  findingMax: 20;
+  dialoguePts: number;
+  dialogueMax: 25;
+}
+
 /**
- * Computes the overall 0-100 Índice de Auditoría combining:
+ * Returns the exact breakdown of the 0-100 Índice de Auditoría:
  * - Campaign required missions (55 pts)
  * - Dossier findings audited/fixed (20 pts)
  * - Technical review dialogues correct answers (25 pts)
  */
-export function computeAuditIndex(state: VirtualState): number {
+export function computeAuditIndexBreakdown(
+  state: VirtualState
+): AuditIndexBreakdown {
   const missionSummary = getMissionSummary(state);
-  const missionPts =
+  const rawMission =
     missionSummary.requiredTotal > 0
       ? (missionSummary.requiredDone / missionSummary.requiredTotal) * 55
       : 0;
@@ -353,21 +398,42 @@ export function computeAuditIndex(state: VirtualState): number {
     if (f.status === 'auditado') return acc + 0.65;
     return acc;
   }, 0);
-  const findingPts = (findingScore / totalFindings) * 20;
+  const rawFinding = (findingScore / totalFindings) * 20;
 
   const dStats = getDialogueStats(state);
-  const dialoguePts =
+  const rawDialogue =
     dStats.totalQuestions > 0
       ? (dStats.correctAnswers / dStats.totalQuestions) * 25
       : 0;
 
-  return Math.min(100, Math.round(missionPts + findingPts + dialoguePts));
+  return {
+    total: Math.min(100, Math.round(rawMission + rawFinding + rawDialogue)),
+    missionPts: Math.round(rawMission),
+    missionMax: 55,
+    findingPts: Math.round(rawFinding),
+    findingMax: 20,
+    dialoguePts: Math.round(rawDialogue),
+    dialogueMax: 25,
+  };
+}
+
+export function computeAuditIndex(state: VirtualState): number {
+  return computeAuditIndexBreakdown(state).total;
 }
 
 export function getPendingRoomDialogue(
   state: VirtualState,
   room: RoomId
 ): ReviewDialogueDef | null {
+  // Check Lucía's pre-account-creation briefing first in Recepción
+  if (
+    room === LUCIA_INTRO_DIALOGUE.room &&
+    LUCIA_INTRO_DIALOGUE.isUnlocked(state) &&
+    !state.dialogueProgress?.[LUCIA_INTRO_DIALOGUE.id]?.completed
+  ) {
+    return LUCIA_INTRO_DIALOGUE;
+  }
+
   for (const d of REVIEW_DIALOGUES) {
     if (d.room !== room) continue;
     const prog = state.dialogueProgress?.[d.id];
@@ -376,4 +442,37 @@ export function getPendingRoomDialogue(
     }
   }
   return null;
+}
+
+/**
+ * Finds the best dialogue to open when clicking an NPC sprite directly on the map.
+ */
+export function getDialogueForNpc(
+  state: VirtualState,
+  character: DialogueCharacterId
+): { dialogue: ReviewDialogueDef | null; lockedMessage?: string } {
+  if (character === 'lucia') {
+    const review = REVIEW_DIALOGUES.find((d) => d.id === 'lucia-recepcion')!;
+    if (review.isUnlocked(state)) return { dialogue: review };
+    return { dialogue: LUCIA_INTRO_DIALOGUE };
+  }
+  if (character === 'elena') {
+    const review = REVIEW_DIALOGUES.find((d) => d.id === 'elena-almacen')!;
+    if (review.isUnlocked(state)) return { dialogue: review };
+    return {
+      dialogue: null,
+      lockedMessage:
+        'Elena: «Estoy revisando los horarios de teletrabajo de los viernes. Cuando investigues los logs o puertos en el Acto 2, hablamos sobre acceso remoto y nmap.»',
+    };
+  }
+  if (character === 'marta') {
+    const review = REVIEW_DIALOGUES.find((d) => d.id === 'marta-consultas')!;
+    if (review.isUnlocked(state)) return { dialogue: review };
+    return {
+      dialogue: null,
+      lockedMessage:
+        'Marta: «Necesito proteger las historias clínicas con nuestros 700 € anuales. En cuanto llegues al Acto 3 o termines el Bloque 3 del Presupuesto, revisamos el USB juntos.»',
+    };
+  }
+  return { dialogue: null };
 }

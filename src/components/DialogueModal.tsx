@@ -1,7 +1,13 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Award, CheckCircle2, X, XCircle } from 'lucide-react';
-import { computeAuditIndex, ReviewDialogueDef } from '../data/dialogues';
+import {
+  computeAuditIndex,
+  DialogueOption,
+  ReviewDialogueDef,
+  shuffleDialogueOptions,
+} from '../data/dialogues';
 import { soundFx } from '../game/sound';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import { VirtualState } from '../types/game';
 import PixelPortrait from './PixelPortrait';
 
@@ -23,16 +29,51 @@ export default function DialogueModal({
     existing?.answers ?? {}
   );
   const [submitted, setSubmitted] = useState<boolean>(Boolean(existing?.completed));
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, true);
 
-  const allAnswered = dialogue.questions.every((q) => Boolean(selectedAnswers[q.id]));
+  // Shuffle answer order per question once per dialogue session so positions cannot be memorized
+  const shuffledOptionsByQuestion = useMemo(() => {
+    const map: Record<string, DialogueOption[]> = {};
+    for (const q of dialogue.questions) {
+      map[q.id] = shuffleDialogueOptions(q.options);
+    }
+    return map;
+  }, [dialogue]);
+
+  const isBriefing = Boolean(dialogue.isBriefing) || dialogue.questions.length === 0;
+  const allAnswered =
+    isBriefing || dialogue.questions.every((q) => Boolean(selectedAnswers[q.id]));
 
   const handleSelect = (questionId: string, optionId: string) => {
     soundFx.playClick();
     setSelectedAnswers((prev) => ({ ...prev, [questionId]: optionId }));
   };
 
+  const handleAcknowledgeBriefing = () => {
+    soundFx.playSuccess();
+    const nextProgress = {
+      ...(state.dialogueProgress ?? {}),
+      [dialogue.id]: {
+        answers: {},
+        completed: true,
+        correctCount: 0,
+        totalQuestions: 0,
+      },
+    };
+    onStateChange({
+      ...state,
+      dialogueProgress: nextProgress,
+    });
+    onClose();
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isBriefing) {
+      handleAcknowledgeBriefing();
+      return;
+    }
     if (!allAnswered) return;
 
     let correctCount = 0;
@@ -62,6 +103,9 @@ export default function DialogueModal({
     onStateChange({
       ...state,
       dialogueProgress: nextProgress,
+      lastScoredAction: allCorrect
+        ? `Sello de repaso completado (${dialogue.speakerName})`
+        : state.lastScoredAction,
     });
     setSubmitted(true);
   };
@@ -70,7 +114,8 @@ export default function DialogueModal({
     (q) => selectedAnswers[q.id] === q.correctOptionId
   ).length;
   const auditIndex = computeAuditIndex(state);
-  const isSealed = Boolean(state.dialogueProgress?.[dialogue.id]?.completed);
+  const isSealed =
+    !isBriefing && Boolean(state.dialogueProgress?.[dialogue.id]?.completed);
 
   return (
     <div
@@ -79,7 +124,11 @@ export default function DialogueModal({
       aria-label={dialogue.title}
       className="fixed inset-0 z-50 bg-[#171923]/80 flex items-center justify-center p-4"
     >
-      <div className="pixel-panel max-w-2xl w-full max-h-[88vh] flex flex-col bg-[#1F2433] text-[#E9EFF7] font-mono-ui overflow-hidden">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="pixel-panel max-w-2xl w-full max-h-[88vh] flex flex-col bg-[#1F2433] text-[#E9EFF7] font-mono-ui overflow-hidden focus:outline-none"
+      >
         {/* Header with 32x32 procedural pixel portrait */}
         <div className="p-4 bg-[#171923] border-b-2 border-[#3D4862] flex items-start justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3.5 min-w-0">
@@ -117,6 +166,7 @@ export default function DialogueModal({
 
         {/* Scrollable body */}
         <form
+          id="dialogue-review-form"
           onSubmit={handleSubmit}
           className="flex-1 overflow-y-auto p-4 space-y-4 fisios-scroll text-xs"
         >
@@ -137,7 +187,7 @@ export default function DialogueModal({
                   {q.prompt}
                 </legend>
                 <div className="space-y-1.5">
-                  {q.options.map((opt) => {
+                  {(shuffledOptionsByQuestion[q.id] ?? q.options).map((opt) => {
                     const active = chosen === opt.id;
                     let borderClass = active
                       ? 'border-[#3FB892] bg-[#2B3347]'
@@ -224,29 +274,35 @@ export default function DialogueModal({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              className="pixel-btn px-4 py-2 bg-[#2B3347] text-[#E9EFF7] hover:bg-[#3D4862] font-pixel text-[11px] cursor-pointer"
-            >
-              {isSealed ? 'Continuar auditoría' : 'Cerrar'}
-            </button>
-            {!isSealed && (
-              <button
-                type="submit"
-                disabled={!allAnswered}
-                className={`pixel-btn px-4 py-2 font-pixel text-[11px] cursor-pointer ${
-                  allAnswered
-                    ? 'bg-[#3FB892] text-[#171923] hover:bg-[#E9EFF7]'
-                    : 'bg-[#2B3347] text-[#798AA8] cursor-not-allowed'
-                }`}
-              >
-                Validar respuestas
-              </button>
-            )}
-          </div>
         </form>
+
+        {/* Pinned footer always visible without scrolling */}
+        <div
+          data-testid="dialogue-pinned-footer"
+          className="px-4 py-3 bg-[#171923] border-t-2 border-[#3D4862] flex items-center justify-end gap-2 shrink-0"
+        >
+          <button
+            type="button"
+            onClick={onClose}
+            className="pixel-btn px-4 py-2 bg-[#2B3347] text-[#E9EFF7] hover:bg-[#3D4862] font-pixel text-[11px] cursor-pointer"
+          >
+            {isSealed ? 'Continuar auditoría' : 'Cerrar'}
+          </button>
+          {!isSealed && (
+            <button
+              type="submit"
+              form="dialogue-review-form"
+              disabled={!allAnswered}
+              className={`pixel-btn px-4 py-2 font-pixel text-[11px] cursor-pointer ${
+                allAnswered
+                  ? 'bg-[#3FB892] text-[#171923] hover:bg-[#E9EFF7]'
+                  : 'bg-[#2B3347] text-[#798AA8] cursor-not-allowed'
+              }`}
+            >
+              {isBriefing ? 'Entendido, voy a revisarlo' : 'Validar respuestas'}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

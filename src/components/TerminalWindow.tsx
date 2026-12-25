@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Columns2, Minus, Radio, Search, Square, X } from 'lucide-react';
+import {
+  BookOpen,
+  Columns2,
+  Keyboard,
+  Minus,
+  Radio,
+  Search,
+  Square,
+  X,
+} from 'lucide-react';
 import {
   executeCommandInSession,
   extractSessionContext,
@@ -10,6 +19,7 @@ import {
   resolveInteractivePromptInSession,
   saveNanoFileInSession,
 } from '../engine/commandParser';
+import { CHEATSHEET_CATALOG } from '../engine/commands/help';
 import { TerminalSessionContext, VirtualState } from '../types/game';
 import { soundFx } from '../game/sound';
 import NanoModal from './NanoModal';
@@ -64,7 +74,16 @@ interface TerminalPaneProps {
   prefillCommand?: string | null;
   onConsumePrefill?: () => void;
   autoFocus?: boolean;
+  forceShowQuickKeys?: boolean;
 }
+
+const QUICK_INSERT_KEYS: Array<{ label: string; value: string; aria: string }> = [
+  { label: '|', value: ' | ', aria: 'Insertar tubería |' },
+  { label: '~/', value: '~/', aria: 'Insertar directorio personal ~/' },
+  { label: '/', value: '/', aria: 'Insertar barra /' },
+  { label: '-', value: '-', aria: 'Insertar guion -' },
+  { label: '>', value: ' > ', aria: 'Insertar redirección >' },
+];
 
 function TerminalPane({
   paneId,
@@ -79,6 +98,7 @@ function TerminalPane({
   prefillCommand,
   onConsumePrefill,
   autoFocus = true,
+  forceShowQuickKeys = false,
 }: TerminalPaneProps) {
   const [lines, setLines] = useState<TerminalLine[]>(() =>
     paneId === 'A'
@@ -91,7 +111,7 @@ function TerminalPane({
           {
             id: 'welcome-2',
             kind: 'system',
-            text: 'Escribe "help" para comandos, "journalctl -f" para seguir logs en vivo o "nivel" para el Reto Local.',
+            text: 'Escribe "help" para comandos, "journalctl -f" para logs en vivo o abre "Chuleta" para repasar lo ya aprendido.',
           },
         ]
       : [
@@ -103,7 +123,7 @@ function TerminalPane({
           {
             id: 'welcome-b-2',
             kind: 'system',
-            text: 'Prueba "su", "sudo" o "systemctl start/stop" aquí mientras Terminal A sigue "journalctl -f".',
+            text: 'Prueba "su", "ssh", "sudo" o "systemctl" aquí mientras Terminal A sigue "journalctl -f".',
           },
         ]
   );
@@ -150,7 +170,6 @@ function TerminalPane({
   useEffect(() => {
     if (!followMode) return;
     if (state.journal.length < followMode.lastSeenCount) {
-      // Snapshot restored: reset cursor safely
       setFollowMode({ ...followMode, lastSeenCount: state.journal.length });
       return;
     }
@@ -188,6 +207,90 @@ function TerminalPane({
     ]);
     setFollowMode(null);
     setInput('');
+  };
+
+  const triggerCtrlC = () => {
+    if (followMode) {
+      stopFollowMode();
+      return;
+    }
+    if (pendingPrompt) {
+      appendLines([
+        {
+          id: `ctrlc-${Date.now()}`,
+          kind: 'system',
+          text: `${pendingPrompt.promptText} ^C`,
+        },
+      ]);
+      setPendingPrompt(null);
+    } else {
+      appendLines([
+        {
+          id: `ctrlc-${Date.now()}`,
+          kind: 'prompt',
+          user: session.currentUser,
+          host: state.hostname,
+          cwd: formatSessionPromptPath(state, session),
+          text: `${input}^C`,
+        },
+      ]);
+    }
+    setInput('');
+    inputRef.current?.focus();
+  };
+
+  const triggerCtrlL = () => {
+    if (followMode) return;
+    setLines([]);
+    inputRef.current?.focus();
+  };
+
+  const triggerTabComplete = () => {
+    if (followMode || pendingPrompt) return;
+    const { completed, matches } = getAutocompleteSuggestionsInSession(
+      state,
+      session,
+      input
+    );
+    if (completed !== input) {
+      setInput(completed);
+    } else if (matches.length > 1) {
+      appendLines([
+        {
+          id: `tab-${Date.now()}`,
+          kind: 'system',
+          text: matches.join('  '),
+        },
+      ]);
+    }
+    inputRef.current?.focus();
+  };
+
+  const triggerHistoryPrev = () => {
+    if (followMode || pendingPrompt || history.length === 0) return;
+    const nextIdx = Math.min(history.length - 1, histIdx + 1);
+    setHistIdx(nextIdx);
+    setInput(history[nextIdx]);
+    inputRef.current?.focus();
+  };
+
+  const triggerHistoryNext = () => {
+    if (followMode || pendingPrompt) return;
+    if (histIdx <= 0) {
+      setHistIdx(-1);
+      setInput('');
+    } else {
+      const nextIdx = histIdx - 1;
+      setHistIdx(nextIdx);
+      setInput(history[nextIdx]);
+    }
+    inputRef.current?.focus();
+  };
+
+  const insertToken = (token: string) => {
+    if (followMode) return;
+    setInput((prev) => `${prev}${token}`);
+    inputRef.current?.focus();
   };
 
   const handleSubmit = (e?: React.FormEvent) => {
@@ -320,32 +423,12 @@ function TerminalPane({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.ctrlKey && (e.key === 'c' || e.key === 'C')) {
       e.preventDefault();
-      if (followMode) {
-        stopFollowMode();
-        return;
-      }
-      if (pendingPrompt) {
-        appendLines([
-          {
-            id: `ctrlc-${Date.now()}`,
-            kind: 'system',
-            text: `${pendingPrompt.promptText} ^C`,
-          },
-        ]);
-        setPendingPrompt(null);
-      } else {
-        appendLines([
-          {
-            id: `ctrlc-${Date.now()}`,
-            kind: 'prompt',
-            user: session.currentUser,
-            host: state.hostname,
-            cwd: formatSessionPromptPath(state, session),
-            text: `${input}^C`,
-          },
-        ]);
-      }
-      setInput('');
+      triggerCtrlC();
+      return;
+    }
+    if (e.ctrlKey && (e.key === 'l' || e.key === 'L')) {
+      e.preventDefault();
+      triggerCtrlL();
       return;
     }
 
@@ -362,38 +445,13 @@ function TerminalPane({
 
     if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (history.length === 0) return;
-      const nextIdx = Math.min(history.length - 1, histIdx + 1);
-      setHistIdx(nextIdx);
-      setInput(history[nextIdx]);
+      triggerHistoryPrev();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (histIdx <= 0) {
-        setHistIdx(-1);
-        setInput('');
-      } else {
-        const nextIdx = histIdx - 1;
-        setHistIdx(nextIdx);
-        setInput(history[nextIdx]);
-      }
+      triggerHistoryNext();
     } else if (e.key === 'Tab') {
       e.preventDefault();
-      const { completed, matches } = getAutocompleteSuggestionsInSession(
-        state,
-        session,
-        input
-      );
-      if (completed !== input) {
-        setInput(completed);
-      } else if (matches.length > 1) {
-        appendLines([
-          {
-            id: `tab-${Date.now()}`,
-            kind: 'system',
-            text: matches.join('  '),
-          },
-        ]);
-      }
+      triggerTabComplete();
     }
   };
 
@@ -573,6 +631,66 @@ function TerminalPane({
         <div ref={outputEndRef} />
       </div>
 
+      {/* Linux touch quick-key bar (always visible on mobile, toggleable on desktop) */}
+      <div
+        data-testid={paneId === 'A' ? 'terminal-quick-keys' : 'terminal-quick-keys-b'}
+        className={`${
+          forceShowQuickKeys ? 'flex' : 'flex md:hidden'
+        } items-center gap-1 px-2 py-1.5 bg-[#1B2030] border-t border-[#2B3347] overflow-x-auto fisios-scroll shrink-0 select-none`}
+      >
+        <button
+          type="button"
+          onClick={triggerTabComplete}
+          aria-label="Autocompletar con Tab"
+          className="px-2 py-1 bg-[#2B3347] hover:bg-[#3D4862] border border-[#3D4862] text-[#3FB892] font-mono-ui text-[11px] font-semibold shrink-0 cursor-pointer"
+        >
+          Tab
+        </button>
+        <button
+          type="button"
+          onClick={triggerHistoryPrev}
+          aria-label="Comando anterior"
+          className="px-2 py-1 bg-[#2B3347] hover:bg-[#3D4862] border border-[#3D4862] text-[#E9EFF7] font-mono-ui text-[11px] shrink-0 cursor-pointer"
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          onClick={triggerHistoryNext}
+          aria-label="Comando siguiente"
+          className="px-2 py-1 bg-[#2B3347] hover:bg-[#3D4862] border border-[#3D4862] text-[#E9EFF7] font-mono-ui text-[11px] shrink-0 cursor-pointer"
+        >
+          ↓
+        </button>
+        {QUICK_INSERT_KEYS.map((k) => (
+          <button
+            key={k.label}
+            type="button"
+            onClick={() => insertToken(k.value)}
+            aria-label={k.aria}
+            className="px-2 py-1 bg-[#252C3F] hover:bg-[#3D4862] border border-[#3D4862] text-[#E9EFF7] font-mono-ui text-[11px] shrink-0 cursor-pointer"
+          >
+            {k.label}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={triggerCtrlC}
+          aria-label="Enviar Ctrl+C"
+          className="px-2 py-1 bg-[#3A2029] hover:bg-[#9E3232] border border-[#9E3232] text-[#F2B84B] font-mono-ui text-[11px] shrink-0 cursor-pointer"
+        >
+          Ctrl+C
+        </button>
+        <button
+          type="button"
+          onClick={triggerCtrlL}
+          aria-label="Limpiar pantalla con Ctrl+L"
+          className="px-2 py-1 bg-[#252C3F] hover:bg-[#3D4862] border border-[#3D4862] text-[#A4B4CC] font-mono-ui text-[11px] shrink-0 cursor-pointer"
+        >
+          Ctrl+L
+        </button>
+      </div>
+
       {/* Inline less viewer overlay */}
       {lessSession && (
         <div
@@ -671,6 +789,9 @@ export default function TerminalWindow({
   onSplitChange,
 }: TerminalWindowProps) {
   const [internalSplit, setInternalSplit] = useState(splitView);
+  const [showCheatsheet, setShowCheatsheet] = useState(false);
+  const [showDesktopQuickKeys, setShowDesktopQuickKeys] = useState(false);
+  const [localPrefill, setLocalPrefill] = useState<string | null>(null);
   const isSplit = onSplitChange ? splitView : internalSplit;
 
   const sessionA = extractSessionContext(state);
@@ -681,7 +802,6 @@ export default function TerminalWindow({
     sudoAuthenticated: state.sudoAuthenticated,
   }));
 
-  // Keep session B valid if a user was deleted (e.g. via deluser or snapshot restore)
   useEffect(() => {
     if (!state.users[sessionB.currentUser]) {
       setSessionB({
@@ -693,6 +813,11 @@ export default function TerminalWindow({
     }
   }, [sessionB.currentUser, state.users]);
 
+  const learnedSet = new Set(state.learnedCommands ?? []);
+  const unlockedCheatsheet = CHEATSHEET_CATALOG.filter((entry) =>
+    learnedSet.has(entry.cmd)
+  );
+
   const handleToggleSplit = () => {
     soundFx.playClick();
     const next = !isSplit;
@@ -703,24 +828,69 @@ export default function TerminalWindow({
     }
   };
 
+  const activePrefill = localPrefill ?? prefillCommand;
+  const handleConsume = () => {
+    if (localPrefill !== null) {
+      setLocalPrefill(null);
+    } else {
+      onConsumePrefill?.();
+    }
+  };
+
   return (
     <section
       aria-label="Ventana V1-Terminal"
       className="relative w-full h-full flex flex-col bg-[#171923] border-l-2 border-[#3D4862] shadow-2xl overflow-hidden"
     >
       {/* Kali terminal titlebar */}
-      <div className="h-9 bg-[#1F2433] border-b border-[#3D4862] px-3 flex items-center justify-between gap-2 shrink-0 select-none">
+      <div className="h-9 bg-[#1F2433] border-b border-[#3D4862] px-2.5 flex items-center justify-between gap-2 shrink-0 select-none">
         <div className="flex items-center gap-2 min-w-0">
           <span className="font-pixel text-[11px] text-[#E9EFF7] truncate">
             V1-Terminal · {sessionA.currentUser}@{state.hostname}
           </span>
           {!isSplit && (
-            <span className="text-[11px] font-mono-ui text-[#798AA8] truncate">
+            <span className="hidden sm:inline text-[11px] font-mono-ui text-[#798AA8] truncate">
               ({formatSessionPromptPath(state, sessionA)})
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playClick();
+              setShowCheatsheet((v) => !v);
+            }}
+            aria-pressed={showCheatsheet}
+            data-testid="toggle-cheatsheet"
+            className={`inline-flex items-center gap-1 px-2 py-1 text-[10px] font-pixel border cursor-pointer transition-colors ${
+              showCheatsheet
+                ? 'bg-[#F2B84B] text-[#171923] border-[#E9EFF7]'
+                : 'bg-[#2B3347] text-[#CFD9E8] border-[#3D4862] hover:bg-[#3D4862]'
+            }`}
+          >
+            <BookOpen className="w-3 h-3" aria-hidden="true" />
+            <span>Chuleta ({unlockedCheatsheet.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playClick();
+              setShowDesktopQuickKeys((v) => !v);
+            }}
+            aria-pressed={showDesktopQuickKeys}
+            aria-label="Mostrar barra de teclas rápidas"
+            title="Teclas rápidas Linux"
+            className={`hidden md:inline-flex items-center gap-1 px-1.5 py-1 text-[10px] font-pixel border cursor-pointer transition-colors ${
+              showDesktopQuickKeys
+                ? 'bg-[#3FB892] text-[#171923] border-[#E9EFF7]'
+                : 'bg-[#2B3347] text-[#CFD9E8] border-[#3D4862] hover:bg-[#3D4862]'
+            }`}
+          >
+            <Keyboard className="w-3 h-3" aria-hidden="true" />
+          </button>
+
           <button
             type="button"
             onClick={handleToggleSplit}
@@ -737,7 +907,9 @@ export default function TerminalWindow({
             ) : (
               <Columns2 className="w-3 h-3" aria-hidden="true" />
             )}
-            <span>{isSplit ? 'Vista simple' : 'Dividir terminal'}</span>
+            <span className="hidden sm:inline">
+              {isSplit ? 'Vista simple' : 'Dividir'}
+            </span>
           </button>
 
           <button
@@ -759,6 +931,58 @@ export default function TerminalWindow({
         </div>
       </div>
 
+      {/* Unlockable Zero-Spoiler Cheatsheet Drawer */}
+      {showCheatsheet && (
+        <div
+          data-testid="cheatsheet-drawer"
+          className="bg-[#1B2030] border-b border-[#3D4862] px-3 py-2.5 max-h-48 overflow-y-auto fisios-scroll shrink-0"
+        >
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="font-pixel text-[10px] text-[#F2B84B] uppercase">
+              Chuleta desbloqueada ({unlockedCheatsheet.length}/{CHEATSHEET_CATALOG.length})
+            </span>
+            <span className="text-[10.5px] font-mono-ui text-[#798AA8]">
+              Solo muestra comandos ya ejecutados con éxito
+            </span>
+          </div>
+          {unlockedCheatsheet.length === 0 ? (
+            <p className="text-[11px] font-mono-ui text-[#A4B4CC]">
+              Aún no has desbloqueado ningún comando. Ejecuta comandos reales en la terminal (por ejemplo <code className="text-[#3FB892]">whoami</code> o <code className="text-[#3FB892]">ls -la</code>) para añadirlos aquí sin spoilers.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {unlockedCheatsheet.map((entry) => (
+                <button
+                  key={entry.cmd}
+                  type="button"
+                  onClick={() => {
+                    soundFx.playClick();
+                    setLocalPrefill(`${entry.cmd} `);
+                    setShowCheatsheet(false);
+                  }}
+                  className="text-left p-1.5 bg-[#171923] hover:bg-[#252C3F] border border-[#2B3347] hover:border-[#3FB892] transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-mono-ui text-[11px] font-bold text-[#3FB892]">
+                      {entry.cmd}
+                    </span>
+                    <span className="font-pixel text-[9px] text-[#798AA8]">
+                      {entry.category}
+                    </span>
+                  </div>
+                  <div className="font-mono-ui text-[10px] text-[#E9EFF7] truncate">
+                    {entry.syntax}
+                  </div>
+                  <div className="text-[10px] text-[#A4B4CC] leading-tight mt-0.5">
+                    {entry.summary}
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Single or Split View Body */}
       <div
         className={`flex-1 min-h-0 ${
@@ -777,9 +1001,10 @@ export default function TerminalWindow({
           onSessionChange={() => {}}
           onStateChange={onStateChange}
           onOfferSnapshot={onOfferSnapshot}
-          prefillCommand={prefillCommand}
-          onConsumePrefill={onConsumePrefill}
+          prefillCommand={activePrefill}
+          onConsumePrefill={handleConsume}
           autoFocus={true}
+          forceShowQuickKeys={showDesktopQuickKeys}
         />
 
         {isSplit && (
@@ -794,6 +1019,7 @@ export default function TerminalWindow({
             onStateChange={onStateChange}
             onOfferSnapshot={onOfferSnapshot}
             autoFocus={false}
+            forceShowQuickKeys={showDesktopQuickKeys}
           />
         )}
       </div>

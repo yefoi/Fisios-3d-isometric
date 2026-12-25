@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Award, CheckCircle2, Lock, MapPin, MessageSquare, ShieldAlert, X } from 'lucide-react';
+import { Award, CheckCircle2, Circle, Lock, MapPin, MessageSquare, ShieldAlert, X } from 'lucide-react';
 import {
   computeAuditIndex,
   getDialogueStats,
@@ -7,7 +7,7 @@ import {
   ReviewDialogueDef,
 } from '../data/dialogues';
 import { FISIOS_STAFF, MARTA_REQUIREMENTS } from '../data/seedData';
-import { evaluateAuthLogQuiz } from '../engine/missions';
+import { evaluateAuthLogQuiz, getFindingChecklist } from '../engine/missions';
 import { getRoomById } from '../game/rooms';
 import { RoomId, VirtualState } from '../types/game';
 import PixelPortrait from './PixelPortrait';
@@ -15,7 +15,7 @@ import PixelPortrait from './PixelPortrait';
 interface DossierModalProps {
   state: VirtualState;
   onStateChange: (next: VirtualState) => void;
-  onNavigateRoom: (room: RoomId) => void;
+  onNavigateRoom: (room: RoomId, hotspotId?: string) => void;
   onOpenDialogue: (dialogueId: ReviewDialogueDef['id']) => void;
   onClose: () => void;
 }
@@ -49,12 +49,19 @@ export default function DossierModal({
   });
 
   const handleAuditMark = (id: number) => {
+    const target = state.findings.find((f) => f.id === id);
     const nextFindings = state.findings.map((f) =>
       f.id === id && f.status === 'pendiente'
         ? { ...f, status: 'auditado' as const }
         : f
     );
-    onStateChange({ ...state, findings: nextFindings });
+    onStateChange({
+      ...state,
+      findings: nextFindings,
+      lastScoredAction: target
+        ? `Hallazgo #${id} (${target.title}) registrado en Dossier`
+        : state.lastScoredAction,
+    });
   };
 
   const updateAuthQuiz = (
@@ -85,6 +92,9 @@ export default function DossierModal({
         ...q,
         solved: res.solved,
       },
+      lastScoredAction: res.solved
+        ? 'Informe forense auth.log validado (+misión Acto 2)'
+        : state.lastScoredAction,
     });
     if (res.solved) {
       setQuizFeedback(
@@ -104,7 +114,12 @@ export default function DossierModal({
 
   const tabBtn = (id: DossierTab, label: string) => (
     <button
+      key={id}
+      id={`dossier-tab-${id}`}
+      role="tab"
       type="button"
+      aria-selected={tab === id}
+      aria-controls={`dossier-panel-${id}`}
       onClick={() => setTab(id)}
       className={`px-3 py-2 text-[11px] font-pixel whitespace-nowrap cursor-pointer border-b-2 transition-colors ${
         tab === id
@@ -143,15 +158,24 @@ export default function DossierModal({
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center bg-[#171923] border-b border-[#3D4862] px-2 shrink-0 overflow-x-auto">
+      <div
+        role="tablist"
+        aria-label="Secciones del Dossier"
+        className="flex items-center bg-[#171923] border-b border-[#3D4862] px-2 shrink-0 overflow-x-auto"
+      >
         {tabBtn('situaciones', '14 Situaciones')}
         {tabBtn('sellos', `Sellos (${dialogueStats.completedDialogues}/3)`)}
         {tabBtn('clinica', 'Marta y Personal')}
-        {tabBtn('authlog', 'auth.log')}
+        {tabBtn('authlog', state.authLogQuiz.solved ? 'auth.log ✓' : 'auth.log')}
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto p-4 fisios-scroll space-y-4">
+      <div
+        id={`dossier-panel-${tab}`}
+        role="tabpanel"
+        aria-labelledby={`dossier-tab-${tab}`}
+        className="flex-1 overflow-y-auto p-4 fisios-scroll space-y-4"
+      >
         {tab === 'situaciones' && (
           <>
             <div className="flex items-center justify-between gap-2">
@@ -182,6 +206,14 @@ export default function DossierModal({
             <div className="divide-y divide-[#2B3347] border border-[#3D4862] bg-[#171923]">
               {filteredFindings.map((f) => {
                 const room = getRoomById(f.room);
+                const inspected =
+                  !f.hotspotId || state.inspectedHotspots.includes(f.hotspotId);
+                const subChecks = getFindingChecklist(state, f.id);
+                const examSubmitted = Boolean(state.examInterventions?.[f.id]);
+                const canShowRecommendation =
+                  !state.examMode || examSubmitted || f.status !== 'pendiente';
+                const canMarkAudited =
+                  inspected && (!state.examMode || examSubmitted);
                 const statusLabel =
                   f.status === 'corregido'
                     ? 'CORREGIDO'
@@ -196,7 +228,11 @@ export default function DossierModal({
                     : 'text-[#E85656]';
 
                 return (
-                  <div key={f.id} className="p-3 space-y-1.5">
+                  <div
+                    key={f.id}
+                    data-testid={`dossier-finding-${f.id}`}
+                    className="p-3 space-y-1.5"
+                  >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="text-[11px] text-[#798AA8] flex items-center gap-1.5 flex-wrap">
@@ -214,7 +250,8 @@ export default function DossierModal({
                       </div>
                       <button
                         type="button"
-                        onClick={() => onNavigateRoom(f.room)}
+                        data-testid={`dossier-goto-${f.id}`}
+                        onClick={() => onNavigateRoom(f.room, f.hotspotId)}
                         aria-label={`Ir a ${room.shortName} para situación ${f.id}`}
                         className="px-2 py-1 bg-[#2B3347] hover:bg-[#3D4862] text-[#CFD9E8] text-[10px] inline-flex items-center gap-1 shrink-0 cursor-pointer"
                       >
@@ -225,17 +262,72 @@ export default function DossierModal({
                     <p className="text-[11.5px] text-[#A4B4CC] leading-relaxed">
                       {f.summary}
                     </p>
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <span className="text-[11px] text-[#798AA8]">
-                        Acción: {f.recommendation}
-                      </span>
+
+                    {subChecks.length > 0 && (
+                      <ul
+                        aria-label={`Sub-controles de situación ${f.id}`}
+                        className="space-y-1 bg-[#1F2433] border border-[#2B3347] px-2.5 py-1.5 text-[11px]"
+                      >
+                        {subChecks.map((sc) => (
+                          <li
+                            key={sc.id}
+                            className={`flex items-center gap-1.5 ${
+                              sc.done ? 'text-[#3FB892]' : 'text-[#A4B4CC]'
+                            }`}
+                          >
+                            {sc.done ? (
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            ) : (
+                              <Circle className="w-3.5 h-3.5 text-[#556482] shrink-0" aria-hidden="true" />
+                            )}
+                            <span>{sc.label}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      {canShowRecommendation ? (
+                        <span className="text-[11px] text-[#798AA8]">
+                          Acción: {f.recommendation}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-[#F2B84B]">
+                          <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>
+                            Modo Examen: inspecciona en {room.shortName} y registra tu dictamen.
+                          </span>
+                        </span>
+                      )}
                       {f.status === 'pendiente' && (
                         <button
                           type="button"
+                          disabled={!canMarkAudited}
+                          data-testid={`dossier-audit-btn-${f.id}`}
+                          title={
+                            !inspected
+                              ? `Inspecciona primero el objeto en ${room.shortName}`
+                              : state.examMode && !examSubmitted
+                              ? 'Registra primero tu dictamen en la ficha de inspección'
+                              : 'Marcar situación como auditada'
+                          }
                           onClick={() => handleAuditMark(f.id)}
-                          className="text-[11px] text-[#3FB892] hover:underline shrink-0 cursor-pointer"
+                          className={`inline-flex items-center gap-1 text-[11px] shrink-0 ${
+                            canMarkAudited
+                              ? 'text-[#3FB892] hover:underline cursor-pointer'
+                              : 'text-[#798AA8] cursor-not-allowed opacity-75'
+                          }`}
                         >
-                          Marcar auditada
+                          {!canMarkAudited && (
+                            <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          )}
+                          <span>
+                            {!inspected
+                              ? 'Inspecciona en sala'
+                              : state.examMode && !examSubmitted
+                              ? 'Dictamina en sala'
+                              : 'Marcar auditada'}
+                          </span>
                         </button>
                       )}
                     </div>
@@ -409,7 +501,7 @@ export default function DossierModal({
                   type="text"
                   value={state.authLogQuiz.rootAttempts}
                   onChange={(e) => updateAuthQuiz('rootAttempts', e.target.value)}
-                  placeholder="Ej. 12"
+                  placeholder="Ej. 0"
                   className="w-full bg-[#171923] border border-[#3D4862] px-2.5 py-1.5 text-[#E9EFF7] focus:border-[#3FB892] focus:outline-none"
                 />
               </div>
@@ -426,7 +518,7 @@ export default function DossierModal({
                   type="text"
                   value={state.authLogQuiz.attackerIp}
                   onChange={(e) => updateAuthQuiz('attackerIp', e.target.value)}
-                  placeholder="Ej. 198.51.100.23"
+                  placeholder="Ej. 203.0.113.X"
                   className="w-full bg-[#171923] border border-[#3D4862] px-2.5 py-1.5 text-[#E9EFF7] focus:border-[#3FB892] focus:outline-none"
                 />
               </div>
@@ -443,7 +535,7 @@ export default function DossierModal({
                   type="text"
                   value={state.authLogQuiz.internalUser}
                   onChange={(e) => updateAuthQuiz('internalUser', e.target.value)}
-                  placeholder="Ej. lucia"
+                  placeholder="Ej. usuario"
                   className="w-full bg-[#171923] border border-[#3D4862] px-2.5 py-1.5 text-[#E9EFF7] focus:border-[#3FB892] focus:outline-none"
                 />
               </div>
@@ -460,7 +552,7 @@ export default function DossierModal({
                   type="text"
                   value={state.authLogQuiz.internalIp}
                   onChange={(e) => updateAuthQuiz('internalIp', e.target.value)}
-                  placeholder="Ej. 192.168.10.41"
+                  placeholder="Ej. 192.168.10.X"
                   className="w-full bg-[#171923] border border-[#3D4862] px-2.5 py-1.5 text-[#E9EFF7] focus:border-[#3FB892] focus:outline-none"
                 />
               </div>

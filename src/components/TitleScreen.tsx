@@ -1,26 +1,48 @@
 import { useEffect, useState } from 'react';
 import { Award, Play, RotateCcw } from 'lucide-react';
-import { VirtualState } from '../types/game';
+import { getMissionSummary } from '../engine/missions';
+import { getRoomById } from '../game/rooms';
+import { RoomId, VirtualState } from '../types/game';
 import RoomCanvas from './RoomCanvas';
 
 interface TitleScreenProps {
   previewState: VirtualState;
   hasSavedGame: boolean;
+  savedRoomId?: RoomId;
   onStartNew: (examMode: boolean) => void;
   onContinue: () => void;
+}
+
+function isInteractiveElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (
+    tag === 'BUTTON' ||
+    tag === 'INPUT' ||
+    tag === 'A' ||
+    tag === 'SELECT' ||
+    tag === 'TEXTAREA' ||
+    tag === 'LABEL'
+  ) {
+    return true;
+  }
+  return Boolean(target.closest('button, a, input, select, textarea, [role="button"]'));
 }
 
 export default function TitleScreen({
   previewState,
   hasSavedGame,
+  savedRoomId = 'almacen',
   onStartNew,
   onContinue,
 }: TitleScreenProps) {
   const [examMode, setExamMode] = useState(false);
+  const summary = getMissionSummary(previewState);
+  const savedRoom = getRoomById(savedRoomId);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return;
+      if (isInteractiveElement(e.target)) return;
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         if (hasSavedGame) {
@@ -57,7 +79,7 @@ export default function TitleScreen({
       />
 
       {/* Asymmetric left title lockup over calm negative space */}
-      <div className="relative z-10 h-full max-w-[1280px] mx-auto px-8 sm:px-14 flex flex-col justify-between py-10">
+      <div className="relative z-10 h-full max-w-[1280px] mx-auto px-6 sm:px-14 flex flex-col justify-between py-8 sm:py-10">
         <div />
 
         <div className="max-w-xl space-y-5">
@@ -115,7 +137,7 @@ export default function TitleScreen({
               type="button"
               data-start="true"
               onClick={() => onStartNew(examMode)}
-              className="pixel-btn inline-flex items-center gap-2.5 px-6 py-3 bg-[#3FB892] text-[#171923] hover:bg-[#E9EFF7] font-pixel text-xs sm:text-sm cursor-pointer"
+              className="pixel-btn inline-flex items-center gap-2.5 px-6 py-3 bg-[#3FB892] text-[#171923] hover:bg-[#E9EFF7] font-pixel text-xs sm:text-sm cursor-pointer focus-visible:outline-2 focus-visible:outline-[#E9EFF7]"
             >
               <Play className="w-4 h-4 fill-current" aria-hidden="true" />
               <span>Iniciar Auditoría</span>
@@ -124,11 +146,14 @@ export default function TitleScreen({
             {hasSavedGame && (
               <button
                 type="button"
+                data-testid="title-continue-btn"
                 onClick={onContinue}
-                className="pixel-btn inline-flex items-center gap-2 px-5 py-3 bg-[#2B3347] text-[#E9EFF7] hover:bg-[#3D4862] font-pixel text-xs sm:text-sm cursor-pointer"
+                className="pixel-btn inline-flex items-center gap-2 px-5 py-3 bg-[#2B3347] text-[#E9EFF7] hover:bg-[#3D4862] font-pixel text-xs sm:text-sm cursor-pointer focus-visible:outline-2 focus-visible:outline-[#3FB892]"
               >
-                <RotateCcw className="w-4 h-4" aria-hidden="true" />
-                <span>Continuar</span>
+                <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Continuar · {savedRoom.shortName} · {summary.requiredDone}/{summary.requiredTotal} objetivos
+                </span>
               </button>
             )}
           </div>
@@ -136,7 +161,7 @@ export default function TitleScreen({
 
         {/* Single flat borderless control hint */}
         <p className="font-mono-ui text-xs text-[#A4B4CC]">
-          Enter / Espacio Iniciar · Clic en objetos isométricos para auditar · V1-Terminal para comandos Linux
+          Enter / Espacio Iniciar · Teclas 1–5 cambiar sala · Esc cerrar paneles
         </p>
       </div>
     </main>

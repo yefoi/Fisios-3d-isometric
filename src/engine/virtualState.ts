@@ -4,7 +4,12 @@ import {
   buildPasswdContent,
   buildShadowContent,
 } from '../data/seedData';
-import { FsNode, SnapshotRecord, VirtualState } from '../types/game';
+import {
+  FsNode,
+  SnapshotEvidenceCondition,
+  SnapshotRecord,
+  VirtualState,
+} from '../types/game';
 
 export const AUTOSAVE_STORAGE_KEY = 'fisios_n0_autosave_v1';
 export const SNAPSHOTS_STORAGE_KEY = 'fisios_n0_snapshots_v1';
@@ -325,12 +330,47 @@ export function computeSimpleSha256(input: string): string {
 
 // --- LocalStorage persistence for autosave & snapshots ---
 
-export function saveAutosave(state: VirtualState): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
+export interface AutosaveResult {
+  ok: boolean;
+  reason?: 'quota' | 'blocked' | 'unavailable';
+  message?: string;
+}
+
+export function saveAutosave(state: VirtualState): AutosaveResult {
+  if (typeof window === 'undefined') {
+    return { ok: true };
+  }
   try {
+    if (!window.localStorage) {
+      return {
+        ok: false,
+        reason: 'unavailable',
+        message: 'Almacenamiento local no disponible en este navegador.',
+      };
+    }
     window.localStorage.setItem(AUTOSAVE_STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage quota errors gracefully
+    return { ok: true };
+  } catch (err) {
+    const domErr = err as { name?: string; code?: number } | null;
+    const isQuota =
+      domErr?.name === 'QuotaExceededError' ||
+      domErr?.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+      domErr?.code === 22 ||
+      domErr?.code === 1014;
+    if (isQuota) {
+      return {
+        ok: false,
+        reason: 'quota',
+        message:
+          'Cuota de almacenamiento llena: borra instantáneas antiguas para conservar el autoguardado.',
+      };
+    }
+    return {
+      ok: false,
+      reason: 'blocked',
+      message:
+        'Almacenamiento local bloqueado (modo privado o permisos): tu progreso no se guardará al cerrar.',
+    };
   }
 }
 
@@ -343,11 +383,43 @@ export function hydrateVirtualState(raw: VirtualState): VirtualState {
   state.dialogueProgress = state.dialogueProgress ?? {};
   state.examMode = Boolean(state.examMode);
   state.hintsUsed = typeof state.hintsUsed === 'number' ? state.hintsUsed : 0;
+  state.lastScoredAction =
+    typeof state.lastScoredAction === 'string' ? state.lastScoredAction : undefined;
+  state.commandHistory = Array.isArray(state.commandHistory)
+    ? state.commandHistory.filter((item): item is string => typeof item === 'string').slice(-100)
+    : [];
   state.snapshotsUsed =
     typeof state.snapshotsUsed === 'number' ? state.snapshotsUsed : 0;
   state.banditSolvedLevels = Array.isArray(state.banditSolvedLevels)
     ? state.banditSolvedLevels
     : [];
+  state.activeIncident = state.activeIncident ?? null;
+  state.incidentHistory = Array.isArray(state.incidentHistory)
+    ? state.incidentHistory
+    : [];
+  state.blackoutActive = Boolean(state.blackoutActive);
+  state.rj45IntruderActive = Boolean(state.rj45IntruderActive);
+  state.studentName = typeof state.studentName === 'string' ? state.studentName : '';
+  state.examInterventions =
+    state.examInterventions && typeof state.examInterventions === 'object'
+      ? state.examInterventions
+      : {};
+  if (state.flags && typeof state.flags.saiInstalled !== 'boolean') {
+    state.flags.saiInstalled = false;
+  }
+  state.learnedCommands = Array.isArray(state.learnedCommands)
+    ? Array.from(new Set(state.learnedCommands.filter((c): c is string => typeof c === 'string')))
+    : [];
+  state.ufwActive = Boolean(state.ufwActive);
+  state.ufwRules = Array.isArray(state.ufwRules) ? state.ufwRules : [];
+  state.backupEncrypted = Boolean(state.backupEncrypted);
+  if (
+    !state.incidentDrillBest ||
+    typeof state.incidentDrillBest.elapsedSec !== 'number' ||
+    typeof state.incidentDrillBest.lossEur !== 'number'
+  ) {
+    state.incidentDrillBest = undefined;
+  }
 
   // Ensure Bandit Reto Local users, groups, homes, service, and journal entries exist
   if (!state.users.nivel0) {
@@ -411,13 +483,29 @@ export function listSnapshots(): SnapshotRecord[] {
 export function saveSnapshot(
   name: string,
   description: string,
-  state: VirtualState
+  state: VirtualState,
+  evidence?: {
+    missionId?: string;
+    evidenceConditions?: SnapshotEvidenceCondition[];
+    verifyMission1?: boolean;
+  }
 ): SnapshotRecord[] {
   const existing = listSnapshots();
   const nextState = cloneState(state);
-  if (name.toLowerCase().includes('nivelacion-a05') || name.toLowerCase().includes('a05')) {
+  const kaliSecured =
+    nextState.users.kali?.password !== 'kali' &&
+    Boolean(nextState.flags.suKaliRejectedOldPass);
+
+  if (evidence?.verifyMission1 && kaliSecured) {
+    nextState.flags.snapshotNivelacionSaved = true;
+  } else if (
+    kaliSecured &&
+    (name.toLowerCase().includes('nivelacion-a05') ||
+      name.toLowerCase().includes('a05'))
+  ) {
     nextState.flags.snapshotNivelacionSaved = true;
   }
+
   const record: SnapshotRecord = {
     id: `snap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     name: name.trim() || `instantanea-${existing.length + 1}`,
@@ -428,6 +516,8 @@ export function saveSnapshot(
       month: '2-digit',
     }),
     description: description.trim() || 'Punto de restauración del laboratorio V1',
+    missionId: evidence?.missionId,
+    evidenceConditions: evidence?.evidenceConditions,
     state: nextState,
   };
   const updated = [record, ...existing.filter((s) => s.name !== record.name)];

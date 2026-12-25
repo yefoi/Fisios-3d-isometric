@@ -122,9 +122,58 @@ export const ECONOMICS_PARAMS = {
   pricePerSession: 40,
   hoursOpenPerDay: 12,
   openRange: '09:00–21:00',
+  halfMorningHours: 2.5,
   techHourlyRate: 50,
   annualBudget: 700,
-};
+  // Stoppage costs
+  costPerDay: 2400,
+  costPerHour: 200,
+  costHalfMorning: 500,
+  // Risk A: Ransomware without daily backup (1 every 5 years)
+  riskADays: 5,
+  riskATechHours: 40,
+  riskAFreqYears: 5,
+  riskAIncident: 14000,
+  riskAAnnual: 2800,
+  // Risk B: Power outages without SAI (3 times/year)
+  riskBHours: 2,
+  riskBTechHours: 2,
+  riskBFreqPerYear: 3,
+  riskBIncident: 500,
+  riskBAnnual: 1500,
+  // Safeguard 1: Encrypted daily backup
+  backupAnnualCost: 600,
+  backupBudgetRemaining: 100, // 700 - 600
+  backupResidualDays: 1,
+  backupResidualTechHours: 8,
+  backupResidualIncident: 2800,
+  backupResidualAnnual: 560, // 2800 / 5
+  backupGrossSavings: 2240, // 2800 - 560
+  backupNetSavings: 1640, // 2240 - 600
+  // Safeguard 2: SAI (UPS)
+  saiTotalCost: 200,
+  saiYears: 5,
+  saiAnnualCost: 40, // 200 / 5
+  saiNetSavings: 1460, // 1500 - 40
+  // Cyber insurance (80% coverage, 20% residual + 400 EUR premium)
+  insurancePremium: 400,
+  insuranceCoverage: 0.8,
+  insuranceResidualShare: 0.2,
+  insuranceWithoutBackup: 960, // 2800 * 0.2 + 400
+  insuranceWithBackup: 512, // 560 * 0.2 + 400
+  // Waiting room RJ45 port vs NAC
+  rj45Incident: 2800,
+  rj45FreqYears: 10,
+  rj45AnnualLoss: 280, // 2800 / 10
+  rj45NacHardware: 1900,
+  rj45NacYears: 5,
+  rj45NacMonthly: 60,
+  rj45NacAnnualCost: 1100, // 1900/5 + 60*12
+  // Additional qualitative/operational annual savings estimates for physical controls
+  nominalAccountsSavings: 320,
+  windowClosedSavings: 180,
+  wifiSegmentedSavings: 240,
+} as const;
 
 export const PERSONAL_CSV_CONTENT = [
   'jorge;Jorge Martín Ortega;fisioterapia',
@@ -712,6 +761,7 @@ export function createInitialState(examMode = false): VirtualState {
     windowClosed: false,
     postitRemoved: false,
     wifiSegmented: false,
+    saiInstalled: false,
   };
 
   return {
@@ -740,5 +790,15 @@ export function createInitialState(examMode = false): VirtualState {
     hintsUsed: 0,
     snapshotsUsed: 0,
     banditSolvedLevels: [],
+    activeIncident: null,
+    incidentHistory: [],
+    blackoutActive: false,
+    rj45IntruderActive: false,
+    studentName: '',
+    examInterventions: {},
+    learnedCommands: [],
+    ufwActive: false,
+    ufwRules: [],
+    backupEncrypted: false,
   };
 }

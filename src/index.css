@@ -60,6 +60,25 @@
   box-shadow: 0 1px 0 #171923;
 }
 
+/* Optional larger reading text mode (preserves canvas & pixel titles) */
+[data-text-size="large"] .fisios-readable {
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+[data-text-size="large"] .fisios-readable p,
+[data-text-size="large"] .fisios-readable label,
+[data-text-size="large"] .fisios-readable li,
+[data-text-size="large"] .fisios-readable td,
+[data-text-size="large"] .fisios-readable th {
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+}
+
+[data-text-size="large"] .fisios-readable-chip {
+  font-size: 12px !important;
+}
+
 /* Custom slim scrollbar for terminal and modals */
 .fisios-scroll::-webkit-scrollbar {
   width: 8px;
@@ -77,4 +96,37 @@
 
 .fisios-scroll::-webkit-scrollbar-thumb:hover {
   background: #556482;
+}
+
+@media print {
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .audit-print-overlay {
+    position: static !important;
+    background: transparent !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .audit-print-sheet {
+    max-width: 100% !important;
+    max-height: none !important;
+    box-shadow: none !important;
+    border-width: 2px !important;
+    overflow: visible !important;
+  }
+
+  .audit-print-body {
+    overflow: visible !important;
+  }
 }
