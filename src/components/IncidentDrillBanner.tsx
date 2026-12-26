@@ -5,7 +5,7 @@ interface IncidentDrillBannerProps {
   drill: IncidentDrillState;
   examMode: boolean;
   onOpenTerminal: () => void;
-  onJumpToEspera: () => void;
+  onJumpToRoom: () => void;
   onRetry: () => void;
   onExit: () => void;
 }
@@ -21,7 +21,7 @@ export default function IncidentDrillBanner({
   drill,
   examMode,
   onOpenTerminal,
-  onJumpToEspera,
+  onJumpToRoom,
   onRetry,
   onExit,
 }: IncidentDrillBannerProps) {
@@ -43,6 +43,7 @@ export default function IncidentDrillBanner({
       role="status"
       aria-label="Simulacro de incidente contrarreloj"
       data-testid="incident-drill-banner"
+      data-drill-scenario={drill.scenarioId}
       data-drill-outcome={drill.outcome}
       className={`no-print ${containerStyle} px-3 sm:px-4 py-2 shrink-0 z-30 font-mono-ui text-xs`}
     >
@@ -53,17 +54,17 @@ export default function IncidentDrillBanner({
             {isWon ? (
               <>
                 <Trophy className="w-4 h-4 text-[#3FB892] shrink-0" aria-hidden="true" />
-                <span className="text-[#3FB892]">SIMULACRO CONTENIDO</span>
+                <span className="text-[#3FB892]">CONTENIDO · {drill.title}</span>
               </>
             ) : isFailed ? (
               <>
                 <Siren className="w-4 h-4 text-[#E85656] shrink-0" aria-hidden="true" />
-                <span className="text-[#F2B84B]">SIMULACRO FALLIDO</span>
+                <span className="text-[#F2B84B]">FALLIDO · {drill.title}</span>
               </>
             ) : (
               <>
                 <Siren className="w-4 h-4 text-[#F2B84B] shrink-0 animate-pulse" aria-hidden="true" />
-                <span className="text-[#F2B84B]">SIMULACRO CONTRARRELOJ</span>
+                <span className="text-[#F2B84B]">SIMULACRO · {drill.title}</span>
               </>
             )}
           </div>
@@ -104,10 +105,10 @@ export default function IncidentDrillBanner({
             <>
               <button
                 type="button"
-                onClick={onJumpToEspera}
+                onClick={onJumpToRoom}
                 className="pixel-btn px-2 py-1 bg-[#2B3347] text-[#E9EFF7] hover:bg-[#3D4862] font-pixel text-[9.5px] cursor-pointer"
               >
-                Sala espera
+                {drill.roomLabel}
               </button>
               <button
                 type="button"

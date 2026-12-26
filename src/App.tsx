@@ -14,6 +14,7 @@ import AuditReportModal from './components/AuditReportModal';
 import BudgetModal from './components/BudgetModal';
 import DialogueModal from './components/DialogueModal';
 import DossierModal from './components/DossierModal';
+import DrillPickerModal from './components/DrillPickerModal';
 import HudBar, { ActivePanel } from './components/HudBar';
 import IncidentDrillBanner from './components/IncidentDrillBanner';
 import InspectionCard, { PhysicalActionKind } from './components/InspectionCard';
@@ -60,6 +61,7 @@ import { soundFx } from './game/sound';
 import {
   DialogueCharacterId,
   ExamInterventionRecord,
+  IncidentDrillScenarioId,
   MissionActionTarget,
   RoomId,
   SnapshotEvidenceCondition,
@@ -214,6 +216,7 @@ export default function App() {
   const [waterLeakBanner, setWaterLeakBanner] = useState<WaterLeakBanner | null>(null);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [incidentDrill, setIncidentDrill] = useState<IncidentDrillState | null>(null);
+  const [drillPickerOpen, setDrillPickerOpen] = useState(false);
 
   // Desktop resizable right panel width (px)
   const [panelWidthSingle, setPanelWidthSingle] = useState(490);
@@ -719,6 +722,11 @@ export default function App() {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (drillPickerOpen) {
+          e.preventDefault();
+          setDrillPickerOpen(false);
+          return;
+        }
         if (activeDialogueId) {
           e.preventDefault();
           setActiveDialogueId(null);
@@ -751,6 +759,7 @@ export default function App() {
         e.metaKey ||
         e.altKey ||
         isTypingTarget(e.target) ||
+        drillPickerOpen ||
         activeDialogueId ||
         reportOpen ||
         phase === 'victory'
@@ -770,7 +779,15 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeDialogueId, activePanel, handleRoomChange, phase, reportOpen, selectedHotspot]);
+  }, [
+    activeDialogueId,
+    activePanel,
+    drillPickerOpen,
+    handleRoomChange,
+    phase,
+    reportOpen,
+    selectedHotspot,
+  ]);
 
   // Desktop draggable resize divider for right tool panel
   const handleStartPanelResize = useCallback(
@@ -827,25 +844,29 @@ export default function App() {
     }
   }, [applyStateUpdate, currentRoom, state]);
 
-  const handleStartDrill = useCallback(() => {
-    const baseCampaign = incidentDrill?.active
-      ? incidentDrill.backupCampaignState
-      : state;
-    const { drill, crisisState } = startIncidentDrill(baseCampaign);
-    soundFx.playIncidentAlert();
-    setReportOpen(false);
-    setVictoryDismissed(true);
-    setPhase('playing');
-    setSelectedHotspot(null);
-    setActiveDialogueId(null);
-    setNpcSpeechToast(null);
-    setCurrentRoom('espera');
-    setActivePanel(isDesktop ? 'terminal' : null);
-    setTerminalSplit(false);
-    setTerminalResetKey((k) => k + 1);
-    setState(syncFindingsFromState(crisisState));
-    setIncidentDrill(drill);
-  }, [incidentDrill, isDesktop, state]);
+  const handleStartDrill = useCallback(
+    (scenarioId: IncidentDrillScenarioId = 'rj45_intrusion') => {
+      const baseCampaign = incidentDrill?.active
+        ? incidentDrill.backupCampaignState
+        : state;
+      const { drill, crisisState } = startIncidentDrill(baseCampaign, scenarioId);
+      soundFx.playIncidentAlert();
+      setDrillPickerOpen(false);
+      setReportOpen(false);
+      setVictoryDismissed(true);
+      setPhase('playing');
+      setSelectedHotspot(null);
+      setActiveDialogueId(null);
+      setNpcSpeechToast(null);
+      setCurrentRoom(drill.room);
+      setActivePanel(isDesktop ? 'terminal' : null);
+      setTerminalSplit(false);
+      setTerminalResetKey((k) => k + 1);
+      setState(syncFindingsFromState(crisisState));
+      setIncidentDrill(drill);
+    },
+    [incidentDrill, isDesktop, state]
+  );
 
   const handleExitDrill = useCallback(() => {
     if (!incidentDrill) return;
@@ -857,20 +878,34 @@ export default function App() {
     restored.learnedCommands = mergedLearned;
 
     if (incidentDrill.outcome === 'won') {
-      const prevBest = restored.incidentDrillBest;
-      const isBetter =
-        !prevBest ||
-        incidentDrill.lossEur < prevBest.lossEur ||
-        (incidentDrill.lossEur === prevBest.lossEur &&
-          incidentDrill.elapsedSec < prevBest.elapsedSec);
-      if (isBetter) {
-        restored.incidentDrillBest = {
-          elapsedSec: incidentDrill.elapsedSec,
-          lossEur: incidentDrill.lossEur,
-          completedAt: new Date().toISOString(),
+      const record = {
+        elapsedSec: incidentDrill.elapsedSec,
+        lossEur: incidentDrill.lossEur,
+        completedAt: new Date().toISOString(),
+      };
+      const prevScenarioBest = restored.incidentDrillRecords?.[incidentDrill.scenarioId];
+      const isScenarioBetter =
+        !prevScenarioBest ||
+        record.lossEur < prevScenarioBest.lossEur ||
+        (record.lossEur === prevScenarioBest.lossEur &&
+          record.elapsedSec < prevScenarioBest.elapsedSec);
+      if (isScenarioBetter) {
+        restored.incidentDrillRecords = {
+          ...(restored.incidentDrillRecords ?? {}),
+          [incidentDrill.scenarioId]: record,
         };
       }
-      restored.lastScoredAction = `Simulacro contenido en ${incidentDrill.elapsedSec} s (${incidentDrill.lossEur} € de impacto)`;
+
+      const prevBest = restored.incidentDrillBest;
+      const isOverallBetter =
+        !prevBest ||
+        record.lossEur < prevBest.lossEur ||
+        (record.lossEur === prevBest.lossEur &&
+          record.elapsedSec < prevBest.elapsedSec);
+      if (isOverallBetter) {
+        restored.incidentDrillBest = record;
+      }
+      restored.lastScoredAction = `Simulacro (${incidentDrill.title}) contenido en ${incidentDrill.elapsedSec} s (${incidentDrill.lossEur} €)`;
     }
 
     setIncidentDrill(null);
@@ -1210,11 +1245,11 @@ export default function App() {
             setActivePanel('terminal');
             setSelectedHotspot(null);
           }}
-          onJumpToEspera={() => {
-            handleRoomChange('espera');
+          onJumpToRoom={() => {
+            handleRoomChange(incidentDrill.room);
             if (!isDesktop) setActivePanel(null);
           }}
-          onRetry={handleStartDrill}
+          onRetry={() => handleStartDrill(incidentDrill.scenarioId)}
           onExit={handleExitDrill}
         />
       )}
@@ -1578,17 +1613,20 @@ export default function App() {
                 <span>Simular jornada</span>
               </button>
 
-              {/* Post-campaign / anytime Timed Incident Response Drill launcher */}
+              {/* Post-campaign / anytime Timed Incident Response Drill selector */}
               {!incidentDrill?.active && (
                 <button
                   type="button"
-                  onClick={handleStartDrill}
+                  onClick={() => {
+                    soundFx.playClick();
+                    setDrillPickerOpen(true);
+                  }}
                   data-testid="start-incident-drill-btn"
-                  title="Lanza un simulacro contrarreloj de 180 s en un entorno aislado (tu campaña queda a salvo)"
+                  title="Elige entre 3 simulacros contrarreloj (Intrusión, Ransomware o Fuga de datos) en entorno aislado"
                   className="pixel-btn inline-flex items-center gap-1 px-2 py-1 bg-[#3A1922] border-[#E85656] text-[#F2B84B] hover:bg-[#522230] font-pixel text-[10px] whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Siren className="w-3 h-3" aria-hidden="true" />
-                  <span>Simulacro</span>
+                  <span>Simulacros (3)</span>
                 </button>
               )}
             </nav>
@@ -1707,6 +1745,11 @@ export default function App() {
                 state={state}
                 onStateChange={applyStateUpdate}
                 onNavigateRoom={handleJumpToHotspot}
+                onOpenTerminal={() => {
+                  soundFx.playClick();
+                  setActivePanel('terminal');
+                  setSelectedHotspot(null);
+                }}
                 onOpenDialogue={(dialogueId) => {
                   soundFx.playClick();
                   setActiveDialogueId(dialogueId);
@@ -1738,6 +1781,17 @@ export default function App() {
         </div>
       )}
 
+      {/* 3-Scenario Timed Incident Drill Selector Modal */}
+      {drillPickerOpen && (
+        <div className="fisios-readable">
+          <DrillPickerModal
+            records={state.incidentDrillRecords}
+            onSelectScenario={handleStartDrill}
+            onClose={() => setDrillPickerOpen(false)}
+          />
+        </div>
+      )}
+
       {/* Retro A4 Shareable Audit Report Modal (accessible anytime & on victory) */}
       {(reportOpen || phase === 'victory') && (
         <div className="fisios-readable">
@@ -1760,7 +1814,13 @@ export default function App() {
               setActivePanel('terminal');
               setPrefillCommand('su - nivel0');
             }}
-            onLaunchDrill={handleStartDrill}
+            onLaunchDrill={() => {
+              soundFx.playClick();
+              setReportOpen(false);
+              setVictoryDismissed(true);
+              setPhase('playing');
+              setDrillPickerOpen(true);
+            }}
           />
         </div>
       )}

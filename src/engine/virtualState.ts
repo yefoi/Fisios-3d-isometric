@@ -420,6 +420,13 @@ export function hydrateVirtualState(raw: VirtualState): VirtualState {
   ) {
     state.incidentDrillBest = undefined;
   }
+  state.incidentDrillRecords =
+    state.incidentDrillRecords && typeof state.incidentDrillRecords === 'object'
+      ? { ...state.incidentDrillRecords }
+      : {};
+  if (state.incidentDrillBest && !state.incidentDrillRecords.rj45_intrusion) {
+    state.incidentDrillRecords.rj45_intrusion = state.incidentDrillBest;
+  }
 
   // Ensure Bandit Reto Local users, groups, homes, service, and journal entries exist
   if (!state.users.nivel0) {

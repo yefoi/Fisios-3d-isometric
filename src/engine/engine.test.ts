@@ -33,6 +33,7 @@ import {
   advanceIncidentDrill,
   DRILL_BASE_EUR_PER_SEC,
   DRILL_LOSS_LIMIT_EUR,
+  INCIDENT_DRILL_SCENARIOS,
   startIncidentDrill,
 } from './incidentDrill';
 import {
@@ -55,6 +56,7 @@ import {
 import {
   buildSnapshotEvidence,
   CAMPAIGN_MISSIONS,
+  evaluateAuthLogFieldFeedback,
   evaluateAuthLogQuiz,
   evaluateBudgetFieldFeedback,
   evaluateBudgetQuiz,
@@ -1593,8 +1595,107 @@ test('Incident Response Timed Drill isolates campaign state, slows loss per cont
   assert.equal(failed.lossEur, DRILL_LOSS_LIMIT_EUR);
 });
 
+test('Multi-scenario Timed Drills: ransomware_recepcion and data_exfil isolate campaign and resolve cleanly', () => {
+  assert.equal(INCIDENT_DRILL_SCENARIOS.length, 3);
 
+  const campaign = createInitialState();
+  assert.equal(campaign.users.pablo, undefined);
 
+  // Scenario 2: Ransomware en Recepción
+  const rStart = startIncidentDrill(campaign, 'ransomware_recepcion');
+  let rDrill = rStart.drill;
+  let rState = rStart.crisisState;
+  rState.sudoAuthenticated = true;
 
+  assert.equal(rDrill.scenarioId, 'ransomware_recepcion');
+  assert.equal(rDrill.room, 'recepcion');
+  assert.equal(campaign.users.pablo, undefined); // original untouched
+  assert.equal(rState.users.pablo.locked, false);
+  assert.ok(inspectNode(rState, '/srv/recepcion/NOTA_RESCATE.txt'));
+  assert.ok(inspectNode(rState, '/var/backups/recepcion-limpio.tar.gz'));
+  assert.equal(rDrill.steps.filter((s) => s.done).length, 0);
 
+  // Step 1: Lock compromised account pablo
+  rState = executeCommand(rState, 'sudo usermod -L pablo').state;
+  rDrill = advanceIncidentDrill(rDrill, rState, 5);
+  assert.equal(rDrill.steps.find((s) => s.id === 'lock_compromised')?.done, true);
+  assert.equal(rDrill.outcome, 'running');
 
+  // Step 2: Harden /srv/recepcion permissions + Step 3: Restore clean backup archive
+  rState = executeCommand(
+    rState,
+    'sudo chmod 770 /srv/recepcion && sudo tar -xzf /var/backups/recepcion-limpio.tar.gz -C /srv/recepcion'
+  ).state;
+  assert.ok(inspectNode(rState, '/srv/recepcion/citas_restauradas.csv'));
+  rDrill = advanceIncidentDrill(rDrill, rState, 0);
+  assert.equal(rDrill.outcome, 'won');
+  assert.equal(rDrill.steps.every((s) => s.done), true);
+
+  // Scenario 3: Fuga de Historias Clínicas
+  const eStart = startIncidentDrill(campaign, 'data_exfil');
+  let eDrill = eStart.drill;
+  let eState = eStart.crisisState;
+  eState.sudoAuthenticated = true;
+
+  assert.equal(eDrill.scenarioId, 'data_exfil');
+  assert.equal(eDrill.room, 'consultas');
+  assert.ok(inspectNode(eState, '/home/kali/fuga/historias_clinicas.csv'));
+  assert.equal(eDrill.steps.filter((s) => s.done).length, 0);
+
+  // Step 1: UFW enable + deny 22/tcp; Step 2: chmod 600 CSV; Step 3: gpg -c encrypt
+  eState = executeCommand(
+    eState,
+    'sudo ufw enable && sudo ufw deny 22/tcp && chmod 600 ~/fuga/historias_clinicas.csv && gpg -c --passphrase ClaveFisios ~/fuga/historias_clinicas.csv'
+  ).state;
+  eDrill = advanceIncidentDrill(eDrill, eState, 0);
+  assert.equal(eDrill.outcome, 'won');
+  assert.equal(eDrill.steps.every((s) => s.done), true);
+
+  // Hydrate legacy incidentDrillBest into incidentDrillRecords.rj45_intrusion
+  const legacy = createInitialState();
+  legacy.incidentDrillBest = {
+    elapsedSec: 55,
+    lossEur: 310,
+    completedAt: '2026-12-24T10:00:00.000Z',
+  };
+  delete legacy.incidentDrillRecords;
+  const hydrated = hydrateVirtualState(legacy);
+  assert.equal(hydrated.incidentDrillRecords?.rj45_intrusion?.elapsedSec, 55);
+});
+
+test('evaluateAuthLogFieldFeedback validates each forensic field individually without leaking answers', () => {
+  const partial = evaluateAuthLogFieldFeedback({
+    rootAttempts: '12',
+    attackerIp: '1.1.1.1',
+    internalUser: 'LUCIA',
+    internalIp: '',
+  });
+  assert.equal(partial.rootAttempts.ok, true);
+  assert.equal(partial.attackerIp.ok, false);
+  assert.equal(partial.internalUser.ok, true);
+  assert.equal(partial.internalIp.ok, false);
+
+  // Hints must guide grep/wc -l investigation without leaking the answers
+  for (const leak of ['12', '198.51.100.23', 'lucia', '192.168.10.41']) {
+    assert.equal(
+      partial.rootAttempts.hint.toLowerCase().includes(leak),
+      false,
+      `rootAttempts hint should not leak "${leak}"`
+    );
+    assert.equal(
+      partial.attackerIp.hint.toLowerCase().includes(leak),
+      false,
+      `attackerIp hint should not leak "${leak}"`
+    );
+    assert.equal(
+      partial.internalUser.hint.toLowerCase().includes(leak),
+      false,
+      `internalUser hint should not leak "${leak}"`
+    );
+    assert.equal(
+      partial.internalIp.hint.toLowerCase().includes(leak),
+      false,
+      `internalIp hint should not leak "${leak}"`
+    );
+  }
+});

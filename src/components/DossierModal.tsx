@@ -1,5 +1,16 @@
 import { useState } from 'react';
-import { Award, CheckCircle2, Circle, Lock, MapPin, MessageSquare, ShieldAlert, X } from 'lucide-react';
+import {
+  Award,
+  CheckCircle2,
+  Circle,
+  Lock,
+  MapPin,
+  MessageSquare,
+  ShieldAlert,
+  Terminal,
+  X,
+  XCircle,
+} from 'lucide-react';
 import {
   computeAuditIndex,
   getDialogueStats,
@@ -7,7 +18,12 @@ import {
   ReviewDialogueDef,
 } from '../data/dialogues';
 import { FISIOS_STAFF, MARTA_REQUIREMENTS } from '../data/seedData';
-import { evaluateAuthLogQuiz, getFindingChecklist } from '../engine/missions';
+import {
+  AuthLogFieldKey,
+  evaluateAuthLogFieldFeedback,
+  evaluateAuthLogQuiz,
+  getFindingChecklist,
+} from '../engine/missions';
 import { getRoomById } from '../game/rooms';
 import { RoomId, VirtualState } from '../types/game';
 import PixelPortrait from './PixelPortrait';
@@ -17,6 +33,7 @@ interface DossierModalProps {
   onStateChange: (next: VirtualState) => void;
   onNavigateRoom: (room: RoomId, hotspotId?: string) => void;
   onOpenDialogue: (dialogueId: ReviewDialogueDef['id']) => void;
+  onOpenTerminal?: () => void;
   onClose: () => void;
 }
 
@@ -27,13 +44,17 @@ export default function DossierModal({
   onStateChange,
   onNavigateRoom,
   onOpenDialogue,
+  onOpenTerminal,
   onClose,
 }: DossierModalProps) {
   const [tab, setTab] = useState<DossierTab>('situaciones');
   const [filter, setFilter] = useState<'all' | 'pendiente' | 'done'>('all');
   const [quizFeedback, setQuizFeedback] = useState<string | null>(null);
+  const [authSubmitted, setAuthSubmitted] = useState(false);
   const auditIndex = computeAuditIndex(state);
   const dialogueStats = getDialogueStats(state);
+  const authFieldEval = evaluateAuthLogFieldFeedback(state.authLogQuiz);
+  const showAuthFieldStatus = authSubmitted || state.authLogQuiz.solved;
 
   const auditedOrFixed = state.findings.filter(
     (f) => f.status !== 'pendiente'
@@ -79,6 +100,7 @@ export default function DossierModal({
 
   const handleValidateAuthQuiz = (e: React.FormEvent) => {
     e.preventDefault();
+    setAuthSubmitted(true);
     const q = state.authLogQuiz;
     const res = evaluateAuthLogQuiz(
       q.rootAttempts,
@@ -98,18 +120,59 @@ export default function DossierModal({
     });
     if (res.solved) {
       setQuizFeedback(
-        'Correcto: 12 intentos externos contra root desde 198.51.100.23 frente al despiste interno de lucia (192.168.10.41, 2 fallos seguidos de acceso válido).'
+        'Informe validado: 12 intentos externos contra root desde 198.51.100.23 frente al despiste interno de lucia (192.168.10.41, 2 fallos seguidos de acceso válido).'
       );
     } else {
-      const missing: string[] = [];
-      if (!res.validRootAttempts) missing.push('número de intentos contra root');
-      if (!res.validAttackerIp) missing.push('IP externa atacante');
-      if (!res.validInternalUser) missing.push('usuario interno con despiste');
-      if (!res.validInternalIp) missing.push('IP interna del mostrador');
+      const okCount = [
+        res.validRootAttempts,
+        res.validAttackerIp,
+        res.validInternalUser,
+        res.validInternalIp,
+      ].filter(Boolean).length;
       setQuizFeedback(
-        `Revisa en V1-Terminal (/usr/local/share/fisios-retos/a07/auth.log): ${missing.join(', ')}.`
+        `${okCount}/4 evidencias correctas. Revisa las casillas marcadas en rojo contrastando /usr/local/share/fisios-retos/a07/auth.log en V1-Terminal.`
       );
     }
+  };
+
+  const getAuthInputClass = (key: AuthLogFieldKey) => {
+    const ok = authFieldEval[key].ok;
+    const borderCls = !showAuthFieldStatus
+      ? 'border-[#3D4862] focus:border-[#3FB892]'
+      : ok
+      ? 'border-[#3FB892] bg-[#2A6B5C]/15'
+      : 'border-[#E85656] bg-[#9E3232]/15';
+    return `w-full bg-[#171923] border ${borderCls} px-2.5 py-1.5 text-[#E9EFF7] focus:outline-none`;
+  };
+
+  const renderAuthFieldStatus = (key: AuthLogFieldKey, value: string) => {
+    if (!showAuthFieldStatus) return null;
+    const check = authFieldEval[key];
+    if (check.ok) {
+      return (
+        <div
+          data-testid={`authlog-ok-${key}`}
+          className="text-[10.5px] text-[#3FB892] flex items-center gap-1 mt-1"
+        >
+          <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+          <span>Evidencia correcta</span>
+        </div>
+      );
+    }
+    return (
+      <div
+        data-testid={`authlog-hint-${key}`}
+        className="text-[10.5px] text-[#F2B84B] bg-[#9E3232]/20 border border-[#E85656]/60 px-2 py-1 mt-1 flex items-start gap-1.5 leading-snug"
+      >
+        <XCircle className="w-3.5 h-3.5 text-[#E85656] shrink-0 mt-0.5" aria-hidden="true" />
+        <span>
+          {value.trim() ? '' : 'Campo vacío · '}
+          {state.examMode
+            ? 'Contrasta este campo directamente en /usr/local/share/fisios-retos/a07/auth.log desde V1-Terminal.'
+            : check.hint}
+        </span>
+      </div>
+    );
   };
 
   const tabBtn = (id: DossierTab, label: string) => (
@@ -478,10 +541,23 @@ export default function DossierModal({
 
         {tab === 'authlog' && (
           <form onSubmit={handleValidateAuthQuiz} className="space-y-4">
-            <div className="bg-[#171923] border border-[#3D4862] p-3 space-y-1.5">
-              <div className="flex items-center gap-2 text-[#F2B84B] font-semibold">
-                <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Acto 2 · Auditoría de /usr/local/share/fisios-retos/a07/auth.log</span>
+            <div className="bg-[#171923] border border-[#3D4862] p-3 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2 text-[#F2B84B] font-semibold">
+                  <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Acto 2 · Auditoría de /usr/local/share/fisios-retos/a07/auth.log</span>
+                </div>
+                {onOpenTerminal && (
+                  <button
+                    type="button"
+                    data-testid="authlog-open-terminal"
+                    onClick={onOpenTerminal}
+                    className="pixel-btn inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#2B3347] hover:bg-[#3FB892] hover:text-[#171923] text-[#E9EFF7] font-pixel text-[9.5px] shrink-0 cursor-pointer"
+                  >
+                    <Terminal className="w-3 h-3" aria-hidden="true" />
+                    <span>Abrir V1-Terminal</span>
+                  </button>
+                )}
               </div>
               <p className="text-[#A4B4CC] text-[11.5px] leading-relaxed">
                 Inspecciona el fichero desde V1-Terminal con <code className="text-[#3FB892]">grep</code> y <code className="text-[#3FB892]">wc -l</code> para distinguir el ataque externo de fuerza bruta frente al despiste interno de personal.
@@ -502,8 +578,9 @@ export default function DossierModal({
                   value={state.authLogQuiz.rootAttempts}
                   onChange={(e) => updateAuthQuiz('rootAttempts', e.target.value)}
                   placeholder="Ej. 0"
-                  className="w-full bg-[#171923] border border-[#3D4862] px-2.5 py-1.5 text-[#E9EFF7] focus:border-[#3FB892] focus:outline-none"
+                  className={getAuthInputClass('rootAttempts')}
                 />
+                {renderAuthFieldStatus('rootAttempts', state.authLogQuiz.rootAttempts)}
               </div>
 
               <div>
@@ -519,8 +596,9 @@ export default function DossierModal({
                   value={state.authLogQuiz.attackerIp}
                   onChange={(e) => updateAuthQuiz('attackerIp', e.target.value)}
                   placeholder="Ej. 203.0.113.X"
-                  className="w-full bg-[#171923] border border-[#3D4862] px-2.5 py-1.5 text-[#E9EFF7] focus:border-[#3FB892] focus:outline-none"
+                  className={getAuthInputClass('attackerIp')}
                 />
+                {renderAuthFieldStatus('attackerIp', state.authLogQuiz.attackerIp)}
               </div>
 
               <div>
@@ -536,8 +614,9 @@ export default function DossierModal({
                   value={state.authLogQuiz.internalUser}
                   onChange={(e) => updateAuthQuiz('internalUser', e.target.value)}
                   placeholder="Ej. usuario"
-                  className="w-full bg-[#171923] border border-[#3D4862] px-2.5 py-1.5 text-[#E9EFF7] focus:border-[#3FB892] focus:outline-none"
+                  className={getAuthInputClass('internalUser')}
                 />
+                {renderAuthFieldStatus('internalUser', state.authLogQuiz.internalUser)}
               </div>
 
               <div>
@@ -553,8 +632,9 @@ export default function DossierModal({
                   value={state.authLogQuiz.internalIp}
                   onChange={(e) => updateAuthQuiz('internalIp', e.target.value)}
                   placeholder="Ej. 192.168.10.X"
-                  className="w-full bg-[#171923] border border-[#3D4862] px-2.5 py-1.5 text-[#E9EFF7] focus:border-[#3FB892] focus:outline-none"
+                  className={getAuthInputClass('internalIp')}
                 />
+                {renderAuthFieldStatus('internalIp', state.authLogQuiz.internalIp)}
               </div>
             </div>
 

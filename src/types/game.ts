@@ -207,6 +207,11 @@ export interface UfwRule {
   label?: string;
 }
 
+export type IncidentDrillScenarioId =
+  | 'rj45_intrusion'
+  | 'ransomware_recepcion'
+  | 'data_exfil';
+
 export interface IncidentDrillBest {
   completedAt: string;
   elapsedSec: number;
@@ -255,6 +260,7 @@ export interface VirtualState {
   ufwRules?: UfwRule[];
   backupEncrypted?: boolean;
   incidentDrillBest?: IncidentDrillBest;
+  incidentDrillRecords?: Partial<Record<IncidentDrillScenarioId, IncidentDrillBest>>;
 }
 
 export type MissionActionTarget =

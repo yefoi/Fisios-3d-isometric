@@ -1,13 +1,17 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   Calculator,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Lock,
   Sliders,
   X,
   XCircle,
 } from 'lucide-react';
+import { shuffleDialogueOptions } from '../data/dialogues';
 import { ECONOMICS_PARAMS } from '../data/seedData';
 import {
   BudgetFieldKey,
@@ -32,6 +36,7 @@ export default function BudgetModal({
 }: BudgetModalProps) {
   const [tab, setTab] = useState<BudgetTab>(1);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [showFormulas, setShowFormulas] = useState(false);
   const [checkedTabs, setCheckedTabs] = useState<Record<BudgetTab, boolean>>({
     1: false,
     2: false,
@@ -43,6 +48,103 @@ export default function BudgetModal({
   const [simBackup, setSimBackup] = useState(true);
   const [simSai, setSimSai] = useState(false);
   const [simInsurance, setSimInsurance] = useState(false);
+
+  // Shuffle Tab 4 qualitative choices once per modal session and keep balanced phrasing
+  const planOptions = useMemo(
+    () =>
+      shuffleDialogueOptions([
+        {
+          value: 'sai_and_insurance' as const,
+          label:
+            'Combinar SAI y ciberseguro este año para evitar cortes eléctricos y transferir parte del impacto',
+        },
+        {
+          value: 'backup_only' as const,
+          label:
+            'Priorizar la copia diaria cifrada este año y posponer el SAI y el ciberseguro al próximo año',
+        },
+        {
+          value: 'insurance_only' as const,
+          label:
+            'Contratar únicamente el ciberseguro y reservar el resto como fondo propio de soporte técnico',
+        },
+      ]),
+    []
+  );
+
+  const justificationOptions = useMemo(
+    () =>
+      shuffleDialogueOptions([
+        {
+          value: 'cheaper_hardware' as const,
+          label:
+            'Prioriza el SAI preventivo porque evita cortes eléctricos frecuentes y se amortiza a lo largo de varios ejercicios.',
+        },
+        {
+          value: 'data_health_and_ale' as const,
+          label:
+            'Cumple el RPO máximo en datos de salud (RGPD) y logra la mayor rebaja de ALE; una póliza no recupera historiales.',
+        },
+        {
+          value: 'insurance_covers_all' as const,
+          label:
+            'Transfiere gran parte del impacto económico del ransomware a la aseguradora y deja margen para soporte técnico.',
+        },
+      ]),
+    []
+  );
+
+  const rj45DecisionOptions = useMemo(
+    () =>
+      shuffleDialogueOptions([
+        {
+          value: 'buy_nac' as const,
+          label:
+            'Contratar la solución NAC propuesta para autenticar el puerto activo con control',
+        },
+        {
+          value: 'disable_port_free' as const,
+          label:
+            'Deshabilitar el puerto en el switch al ser una medida proporcional y sin coste',
+        },
+      ]),
+    []
+  );
+
+  const BLOCK_FORMULAS: Record<BudgetTab, { title: string; items: string[] }> = {
+    1: {
+      title: 'Fórmulas · Bloque 1 (sin cifras)',
+      items: [
+        'Coste de 1 día = Sesiones/día × Precio por sesión',
+        'Coste de 1 hora = Coste de 1 día ÷ Horas de apertura diaria',
+        'Coste de un tramo = Coste de 1 hora × Horas de parada',
+      ],
+    },
+    2: {
+      title: 'Fórmulas · Bloque 2 (ALE sin cifras)',
+      items: [
+        'Coste por incidente = (Parada × Coste unidad) + (Horas técnico × Tarifa/h)',
+        'ALE (1 vez cada N años) = Coste por incidente ÷ N',
+        'ALE (K veces al año) = Coste por incidente × K',
+      ],
+    },
+    3: {
+      title: 'Fórmulas · Bloque 3 (Salvaguardas y seguro)',
+      items: [
+        'Ahorro anual bruto = ALE original − Nueva ALE con salvaguarda',
+        'Amortización anual = Coste del equipo ÷ Años de vida útil',
+        'Coste anual con seguro = (% no cubierto × ALE del riesgo) + Prima anual',
+      ],
+    },
+    4: {
+      title: 'Fórmulas · Bloque 4 (Proporcionalidad y NAC)',
+      items: [
+        'ALE toma RJ45 = Coste del incidente ÷ Frecuencia en años',
+        'Coste anual NAC = (Hardware ÷ Vida útil) + (Cuota mensual × 12)',
+        'Criterio: no gastes más al año que la ALE si existe una medida proporcional a 0 €',
+      ],
+    },
+  };
 
   const E = ECONOMICS_PARAMS;
   const q = state.budgetQuiz;
@@ -169,7 +271,9 @@ export default function BudgetModal({
         <XCircle className="w-3.5 h-3.5 text-[#E85656] shrink-0 mt-0.5" aria-hidden="true" />
         <span>
           {value.trim() ? '' : 'Campo vacío · '}
-          {check.hint}
+          {state.examMode
+            ? 'Revisa el cálculo de este campo a partir de los parámetros del enunciado.'
+            : check.hint}
         </span>
       </div>
     );
@@ -263,6 +367,43 @@ export default function BudgetModal({
         aria-labelledby={`budget-tab-${tab}`}
         className="flex-1 overflow-y-auto p-4 fisios-scroll space-y-4"
       >
+        {/* Spoiler-free symbolic formula sheet for autonomous learners (Practice Mode only) */}
+        {!state.examMode && !(tab === 4 && !tab4Unlocked) && (
+          <div className="bg-[#171923] border border-[#3D4862]">
+            <button
+              type="button"
+              data-testid="budget-formulas-toggle"
+              aria-expanded={showFormulas}
+              onClick={() => setShowFormulas((v) => !v)}
+              className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left text-[11px] text-[#CFD9E8] hover:bg-[#2B3347] cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5 font-pixel text-[10px] text-[#F2B84B]">
+                <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Fórmulas (sin cifras) · Bloque {tab}</span>
+              </span>
+              {showFormulas ? (
+                <ChevronUp className="w-3.5 h-3.5 text-[#A4B4CC]" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 text-[#A4B4CC]" aria-hidden="true" />
+              )}
+            </button>
+            {showFormulas && (
+              <div
+                data-testid="budget-formulas-panel"
+                className="px-3 pb-2.5 pt-2 border-t border-[#2B3347] text-[11px] text-[#A4B4CC]"
+              >
+                <ul className="space-y-1">
+                  {BLOCK_FORMULAS[tab].items.map((line) => (
+                    <li key={line} className="text-[#CFD9E8] leading-snug">
+                      • {line}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+
         {tab === 1 && (
           <div className="space-y-3">
             <div className="bg-[#171923] border border-[#3D4862] p-3 text-[#CFD9E8] leading-relaxed">
@@ -747,32 +888,17 @@ export default function BudgetModal({
               )}
             </div>
 
-            {/* Final Defense of the Chosen Decision (qualitative options without spoilers) */}
+            {/* Final Defense of the Chosen Decision (shuffled, length-balanced qualitative options) */}
             <div className="bg-[#171923] border border-[#3D4862] p-3 space-y-2.5">
               <div className="font-pixel text-[11px] text-[#3FB892]">
                 Defensa final de la decisión para Marta
               </div>
               <div className="space-y-1.5">
-                {(
-                  [
-                    [
-                      'sai_and_insurance',
-                      'Combinar SAI y ciberseguro este año para evitar cortes eléctricos y transferir parte del impacto financiero',
-                    ],
-                    [
-                      'backup_only',
-                      'Priorizar la copia diaria cifrada este año y posponer el SAI y el ciberseguro al siguiente ejercicio',
-                    ],
-                    [
-                      'insurance_only',
-                      'Contratar únicamente el ciberseguro y reservar el resto del presupuesto como fondo propio de soporte técnico',
-                    ],
-                  ] as const
-                ).map(([val, text]) => (
+                {planOptions.map((opt) => (
                   <label
-                    key={val}
+                    key={opt.value}
                     className={`flex items-start gap-2 p-2 border cursor-pointer ${
-                      q.selectedBudgetPlan === val
+                      q.selectedBudgetPlan === opt.value
                         ? 'border-[#3FB892] bg-[#2B3347]'
                         : 'border-[#2B3347] hover:border-[#556482]'
                     }`}
@@ -780,11 +906,11 @@ export default function BudgetModal({
                     <input
                       type="radio"
                       name="budget-plan"
-                      checked={q.selectedBudgetPlan === val}
-                      onChange={() => updateField('selectedBudgetPlan', val)}
+                      checked={q.selectedBudgetPlan === opt.value}
+                      onChange={() => updateField('selectedBudgetPlan', opt.value)}
                       className="mt-0.5 accent-[#3FB892]"
                     />
-                    <span className="text-[#E9EFF7] text-[11.5px]">{text}</span>
+                    <span className="text-[#E9EFF7] text-[11.5px]">{opt.label}</span>
                   </label>
                 ))}
                 {renderInputStatus('selectedBudgetPlan', 4, q.selectedBudgetPlan)}
@@ -809,15 +935,11 @@ export default function BudgetModal({
                   className="w-full bg-[#1F2433] border border-[#3D4862] px-2 py-1.5 text-[#E9EFF7] text-[11.5px]"
                 >
                   <option value="">Elige la justificación...</option>
-                  <option value="cheaper_hardware">
-                    Prioriza el SAI porque es preventivo, evita incidentes recurrentes previsibles y se amortiza en varios ejercicios.
-                  </option>
-                  <option value="data_health_and_ale">
-                    Cumple el RPO máximo en datos de salud (RGPD) y aporta la mayor reducción de ALE; el seguro no recupera historias ni reputación.
-                  </option>
-                  <option value="insurance_covers_all">
-                    Transfiere la mayor parte del golpe económico del ransomware a la aseguradora y deja margen de tesorería para soporte externo.
-                  </option>
+                  {justificationOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
                 </select>
                 {renderInputStatus('budgetJustification', 4, q.budgetJustification)}
               </div>
@@ -874,12 +996,11 @@ export default function BudgetModal({
                     className="bg-[#1F2433] border border-[#3D4862] px-2 py-1 text-[#E9EFF7] text-[11px]"
                   >
                     <option value="">Seleccionar...</option>
-                    <option value="buy_nac">
-                      Contratar la solución NAC propuesta para autenticar el puerto activo
-                    </option>
-                    <option value="disable_port_free">
-                      Deshabilitar el puerto en el switch al ser una medida proporcional y sin coste
-                    </option>
+                    {rj45DecisionOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 {renderInputStatus('rj45Decision', 4, q.rj45Decision)}

@@ -1081,6 +1081,49 @@ export function evaluateBudgetQuiz(q: BudgetQuizState): {
   };
 }
 
+export type AuthLogFieldKey =
+  | 'rootAttempts'
+  | 'attackerIp'
+  | 'internalUser'
+  | 'internalIp';
+
+export interface AuthLogFieldCheck {
+  ok: boolean;
+  hint: string;
+}
+
+const AUTH_LOG_EXPECTED: Record<AuthLogFieldKey, string> = {
+  rootAttempts: '12',
+  attackerIp: '198.51.100.23',
+  internalUser: 'lucia',
+  internalIp: '192.168.10.41',
+};
+
+export function evaluateAuthLogFieldFeedback(
+  quiz: Pick<VirtualState['authLogQuiz'], AuthLogFieldKey>
+): Record<AuthLogFieldKey, AuthLogFieldCheck> {
+  return {
+    rootAttempts: {
+      ok: quiz.rootAttempts.trim() === AUTH_LOG_EXPECTED.rootAttempts,
+      hint: 'Cuenta las líneas con: grep "Failed password for root" /usr/local/share/fisios-retos/a07/auth.log | wc -l (suma los dos días del ataque).',
+    },
+    attackerIp: {
+      ok: quiz.attackerIp.trim() === AUTH_LOG_EXPECTED.attackerIp,
+      hint: 'Fíjate en el campo "from <IP>" dentro de las líneas "Failed password for root": es una IP pública externa, distinta de 192.168.x.x.',
+    },
+    internalUser: {
+      ok:
+        quiz.internalUser.trim().toLowerCase() ===
+        AUTH_LOG_EXPECTED.internalUser,
+      hint: 'Filtra con grep "Accepted password" en auth.log para identificar qué usuario interno falló antes de conseguir acceder.',
+    },
+    internalIp: {
+      ok: quiz.internalIp.trim() === AUTH_LOG_EXPECTED.internalIp,
+      hint: 'Revisa el campo "from <IP>" en la línea "Accepted password" de ese usuario interno dentro de la subred de la clínica.',
+    },
+  };
+}
+
 export function evaluateAuthLogQuiz(
   rootAttempts: string,
   attackerIp: string,
@@ -1094,20 +1137,26 @@ export function evaluateAuthLogQuiz(
   solved: boolean;
   errors: string[];
 } {
-  const validRootAttempts = rootAttempts.trim() === '12';
-  const validAttackerIp = attackerIp.trim() === '198.51.100.23';
-  const validInternalUser = internalUser.trim().toLowerCase() === 'lucia';
-  const validInternalIp = internalIp.trim() === '192.168.10.41';
+  const fields = evaluateAuthLogFieldFeedback({
+    rootAttempts,
+    attackerIp,
+    internalUser,
+    internalIp,
+  });
+  const validRootAttempts = fields.rootAttempts.ok;
+  const validAttackerIp = fields.attackerIp.ok;
+  const validInternalUser = fields.internalUser.ok;
+  const validInternalIp = fields.internalIp.ok;
 
   const errors: string[] = [];
   if (!validRootAttempts) {
     errors.push(
-      'Número de intentos fallidos contra root: deben ser 12 (6 el Nov 29 + 6 el Nov 30).'
+      'Número de intentos fallidos contra root incorrecto (cuenta los registros de ambos días con grep y wc -l).'
     );
   }
   if (!validAttackerIp) {
     errors.push(
-      'IP atacante externa incorrecta (revisa los intentos "Failed password for root").'
+      'IP atacante externa incorrecta (revisa el campo "from" en los intentos "Failed password for root").'
     );
   }
   if (!validInternalUser) {
